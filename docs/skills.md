@@ -22,9 +22,8 @@ into what the model can see.**
 **Resolution merges providers; it does not choose one.** A deployment may have a skill on the
 filesystem and another supplied by an extension, and the registry sees one catalogue.
 
-**A name resolves to one skill, and a duplicate is an error rather than a last-wins.** Two skills
-with one name is a deployment mistake, and last-wins would make which one applies depend on
-registration order.
+**A name resolves to one skill, and a duplicate is an error rather than a last-wins.** With
+last-wins, which skill applies depends on registration order.
 
 ## Injection
 
@@ -36,11 +35,10 @@ summaries; the body enters the context on demand.
 | Before asking | The name and the summary |
 | After asking | The body, in the context, as a tool result |
 
-**That two-stage arrangement is the whole point of a skill.** Putting every body in the prompt
-would spend the window on skills nobody needs for this task.
+**The catalogue carries names and summaries; a body enters the context when the model asks for
+it.**
 
-**A body is injected once.** Asking twice does not duplicate it; the model already has it, and a
-second copy would be context spent on repetition.
+**A body is injected once.** Asking twice does not duplicate it.
 
 ## What a skill is not
 
@@ -51,8 +49,7 @@ second copy would be context spent on repetition.
 | A component | A skill is data; the component is the registry |
 | Code | A skill may describe a procedure; running it is a tool's job |
 
-**A skill cannot change what the model may do.** It is text in a context. A skill that appeared to
-grant capability would be a permission system implemented in prose, and prose is not a boundary.
+**A skill cannot change what the model may do.** It is text in a context.
 
 ## Providers
 
@@ -95,7 +92,7 @@ deployment that lost its skills should be able to see that.
 技能，而登记表看到的是一个目录。
 
 **一个名字解析出一个技能，而重名是一个错误而不是最后写入胜出。** 两个技能同名是一个部署失误，
-而最后写入胜出会让哪一个生效取决于登记顺序。
+在最后写入胜出之下，哪一个生效取决于登记顺序。
 
 #### 注入
 
@@ -106,8 +103,7 @@ deployment that lost its skills should be able to see that.
 | 索取之前 | 名字与摘要 |
 | 索取之后 | 正文，在上下文里，作为一条工具结果 |
 
-**这个两阶段的安排正是技能的全部意义。** 把每一段正文都放进提示，会把窗口花在没人需要用于这个
-任务的技能上。
+**目录携带名字与摘要；正文在模型索取时才进入上下文。**
 
 **正文只被注入一次。** 索要两次不会重复它；模型已经有了，第二份会是花在重复上的上下文。
 

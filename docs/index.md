@@ -37,6 +37,6 @@ The design this implements is [Eutopia's architecture](https://github.com/Astra-
 | `eutopia-skill` | [技能](skills.md) |
 
 **一个工具编排一项能力；它不实现一项能力。** 一个终端工具启动 `rg`；一个网络工具向 `ctx.web`
-索取。这正是让一个工具不会成为另一组件已经拥有的东西的第二真相来源的原因。
+索取。一个工具不重复实现另一组件已经拥有的能力。
 
 本仓库实现的实现在 [Eutopia 的体系结构](https://github.com/Astra-Lab-Group/eutopia)中。
