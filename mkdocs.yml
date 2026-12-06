@@ -1,0 +1,43 @@
+site_name: eutopia-tools
+site_description: The tool surface for Eutopia — what the model can call, and how a call reaches a capability.
+repo_url: https://github.com/Astra-Lab-Group/eutopia-tools
+edit_uri: edit/master/docs/
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+
+nav:
+  - Registry: index.md
+  - Terminal: terminal.md
+  - Files: files.md
+  - Search: search.md
+  - Web: web.md
+  - Todo: todo.md
+  - Ask user: ask-user.md
+  - Skills: skills.md
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - tables
+  - toc:
+      permalink: true
+
+strict: true
