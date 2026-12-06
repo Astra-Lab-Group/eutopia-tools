@@ -19,12 +19,10 @@ with the other is how a model spends a turn enumerating a directory it could hav
 | Which files contain this text | `grep` |
 
 **Both are answered by a program, not by this harness.** The search runs `rg` through
-`eutopia-subprocess`: a harness that reimplemented search would be slower than `rg`, and wrong in
-the ways `rg` already got right.
+`eutopia-subprocess`.
 
-**That makes this component spawn-backed, and it is why it is separate from `eutopia-tool-fs`.**
-A file tool reaches a provider that abstracts a filesystem; this one starts a process. They are
-different capabilities, not two views of one.
+**This component is spawn-backed, and that is why it is separate from `eutopia-tool-fs`.** A file
+tool reaches a provider that abstracts a filesystem; this one starts a process.
 
 ## Results
 
@@ -34,9 +32,7 @@ different capabilities, not two views of one.
 | The line number | So an edit can name a location |
 | The matching line | What matched, with enough context to judge |
 
-**Paths are relative to the workspace root, and that is not cosmetic.** An absolute path ties a
-result to one machine; a model that carried one into a later call would be carrying a fact that
-does not survive a redeployment.
+**Paths are relative to the workspace root.** An absolute path ties a result to one machine.
 
 **Zero matches is a result, not an error.** The process exits non-zero, and the tool reports
 "nothing matched" rather than a failure — see [Terminal](terminal.md) for why that distinction is
@@ -47,8 +43,7 @@ the tool's to make.
 **A search has a result bound, and it is stated.** A pattern matching ten thousand lines returns
 the bound, and says how many were not shown.
 
-**The bound exists because a search result is context.** Returning everything matching a common
-word would fill a window with something the model cannot use.
+**A result bound exists because a search result is context.**
 
 ## What this tool does not do
 
@@ -57,7 +52,7 @@ word would fill a window with something the model cannot use.
 | Reading a file's content | `eutopia-tool-fs` |
 | Deciding which paths may be searched | The resolved sandbox policy |
 | Interpreting a pattern beyond the program's own syntax | The program |
-| Ranking results by relevance | Nobody — the order is the program's |
+| Ranking results by relevance | The program's own order |
 
 ## What this tool guarantees
 
