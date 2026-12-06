@@ -17,7 +17,7 @@ a confined process, not by the harness.
 
 | Layer | Who interprets |
 |:--|:--|
-| The harness | Nobody — the string is passed whole |
+| The harness | No one — the string is passed whole |
 | The confined process | `sh -c` |
 
 **This is the inverse of `eutopia-subprocess`, and the difference is the boundary.** The
@@ -38,7 +38,7 @@ that failed while printing nothing to standard output are different situations, 
 two streams destroys the distinction.
 
 **A non-zero exit is reported as a status, not as a tool failure.** `rg` exits 1 when it finds
-nothing; a model that received an error would go looking for a bug.
+nothing.
 
 ## Confinement
 
@@ -52,8 +52,7 @@ widens it, and no environment variable that disables it.
 | The command exceeds a resource limit | The host terminates it; the model receives the status |
 
 **The third is the policy working, not a tool failure.** A process killed for exceeding its
-memory limit is the constraint doing its job; a model that read it as a harness error would
-retry, and retry the same way.
+memory limit is the constraint doing its job.
 
 ## What this tool does not do
 
@@ -65,8 +64,7 @@ retry, and retry the same way.
 | Deciding which shell | A `config` value — not a component per shell |
 | Presenting output | The interface |
 
-**Which shell is a setting, not a component.** A component per shell would mean a component per
-platform, and the platform this release does not target is a platform rather than a gap.
+**Which shell is a setting, not a component.** One component per shell is one per platform.
 
 ## What this tool guarantees
 

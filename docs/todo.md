@@ -20,9 +20,8 @@ operations.
 | Replay is last-write-wins | One snapshot is one event, and a fold over snapshots is trivial |
 | A stale item cannot hide | Anything not in the newest list is not on the list |
 
-**A partial update protocol would be a second representation of the same list.** The model's
-intention is the whole list; expressing it as a diff means the harness must reconstruct an
-intention from a sequence of deltas, and reconstruction can disagree with intent.
+**A partial update is not an operation.** The model's intention is the whole list; the list it
+writes is the list.
 
 ## What a todo is not
 
@@ -34,8 +33,7 @@ intention from a sequence of deltas, and reconstruction can disagree with intent
 | A source of truth for the user | The interface reads the session, and the list is one entry in it |
 
 **Nothing enforces the list.** A model may write a list, ignore it, and write another. The list
-is a tool for the model's own coherence; a harness that enforced it would be inventing a
-workflow.
+is the model's own bookkeeping.
 
 ## Where it lives
 
@@ -45,8 +43,7 @@ this tool: it is an event in the record, and the current list is the newest snap
 **A caller with no owning agent is rejected.** The list belongs to an agent's task; a call from
 outside one has no list to replace.
 
-**That placement is what makes the list survive a restart and appear in a resume.** State held in
-the tool would vanish with the process, and the interface would have nothing to render.
+**The list survives a restart and appears on resume, because it is an event in the record.**
 
 ## What this tool guarantees
 

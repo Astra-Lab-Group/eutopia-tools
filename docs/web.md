@@ -15,9 +15,8 @@ which is a sandbox policy.
 | `web_fetch` | The content of one URL, as text |
 | `web_search` | A list of results for a query |
 
-**Both reach `ctx.web`, which selects a provider.** A tool that spoke a search API directly would
-be coupled to it; the tool owns the schema and the model-facing contract, and the provider owns
-the protocol.
+**Both reach `ctx.web`, which selects a provider.** The tool owns the schema and the
+model-facing contract; the provider owns the protocol.
 
 **A provider is a value of `config`, not a component** — the same arrangement as the model layer.
 Which search backend, which HTTP client, which API key: the component reads them and adapts.
@@ -30,8 +29,7 @@ Which search backend, which HTTP client, which API key: the component reads them
 | The final URL, after redirects | A model that followed a redirect must know where it landed |
 | The content type | So an unexpected type is visible rather than silently mishandled |
 
-**The final URL is not cosmetic.** A fetch that answered a redirect to a login page and reported
-only the requested URL would leave a model believing it had read the page it asked for.
+**The final URL is part of the result.** A redirect is visible.
 
 **A conversion to text is lossy, and the loss is the point.** Returning raw HTML spends context on
 markup; the model wants what the page says.
@@ -43,14 +41,12 @@ markup; the model wants what the page says.
 | Title, URL, snippet | Enough to decide whether to fetch |
 | A declared count | So a model knows the list is not everything |
 
-**A snippet is a pointer, not a summary.** It exists so a model can choose what to fetch; a model
-that answered from snippets alone would be answering from something nobody claimed was complete.
+**A snippet is a pointer, not a summary.** It carries enough to choose what to fetch.
 
 ## When a provider is missing
 
-**The tool stays registered and fails with a structured error.** A tool that vanished from the
-schema when its provider was unavailable would leave a model unable to tell "I cannot search" from
-"searching is not something I do".
+**The tool stays registered and fails with a structured error.** "I cannot search" is
+distinguishable from "searching is not something I do".
 
 | Situation | Result |
 |:--|:--|
@@ -58,8 +54,8 @@ schema when its provider was unavailable would leave a model unable to tell "I c
 | The provider cannot authenticate | An error naming the credential, not its value |
 | The provider returned an error | The provider's error, as a failure |
 
-**Authentication is reported, not retried silently.** A credential that expired is an operator's
-problem; a tool that retried would turn it into a slow failure with no signal.
+**Authentication is reported, not retried silently.** An expired credential is an operator's
+problem.
 
 ## What this tool does not do
 
@@ -108,11 +104,9 @@ problem; a tool that retried would turn it into a slow failure with no signal.
 | 最终 URL，重定向之后 | 跟随了重定向的模型必须知道它落在了哪里 |
 | 内容类型 | 使一个意外的类型可见，而不是被静默地错误处理 |
 
-**最终 URL 不是装饰。** 一次抓取被重定向到一个登录页、却只报告被请求的 URL，会让模型相信它读
-了它索要的那个页面。
+**最终 URL 是结果的一部分。** 重定向是可见的。
 
-**到文本的转换是有损的，而损失正是要点。** 返回原始 HTML 会把上下文花在标记上；模型要的是页面
-说了什么。
+**到文本的转换是有损的。** 返回原始 HTML 会把上下文花在标记上。
 
 #### 一次搜索返回什么
 
@@ -127,7 +121,7 @@ problem; a tool that retried would turn it into a slow failure with no signal.
 #### 当提供者缺失
 
 **工具留在登记表里，并带一个结构化的错误失败。** 一个在提供者不可用时从 schema 里消失的工具，
-会让模型无法区分「我不能搜索」与「搜索不是我做的事」。
+「我不能搜索」与「搜索不是我做的事」可区分。
 
 | 情形 | 结果 |
 |:--|:--|
