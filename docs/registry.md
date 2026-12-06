@@ -34,8 +34,7 @@ decide whether a call is permitted, which is in
 | `execute` | The function that runs it |
 
 **The registry holds declarations; it does not hold implementations.** An executor registers a
-declaration; the registry validates a call against it and dispatches. A registry that also ran
-the work would be a place every tool is written in, and the tools would then share a fate.
+declaration; the registry validates a call against it and dispatches.
 
 **A name is unique within an instance.** A second registration under the same name replaces the
 first, which is how a deployment overrides a tool without patching the repository that ships it.
@@ -79,12 +78,10 @@ envelope the model must unwrap and no success flag it must check before reading.
 | The tool exceeded its output bound | The output, truncated, with the truncation stated |
 
 **"The command exited non-zero" is output, not an error.** `rg` finding nothing exits 1; `grep`
-finding nothing exits 1. A tool that reported every non-zero exit as an error would teach a
-model that finding nothing is a failure.
+finding nothing exits 1.
 
 **A refusal is distinguishable from a failure.** "You may not write there" and "writing failed"
-lead to different next actions, and a model that could not tell them apart would retry the one
-that will never succeed.
+are different results.
 
 ## Output bounds
 
@@ -112,9 +109,8 @@ way to know it is partial, and it will reason from the part as though it were th
 | Assembling tool schemas into a prompt | `eutopia-system-prompt` |
 | Deciding what a tool means | The tool's own contract |
 
-**The registry is a switchboard, and the word is exact.** It validates, it routes, it
-returns. It does not execute anything.
-Anything else it did would be something every tool inherited and no tool could change.
+**The registry is a switchboard.** It validates, it routes, it returns. It does not execute
+anything.
 
 ## What this component guarantees
 
@@ -123,7 +119,7 @@ Anything else it did would be something every tool inherited and no tool could c
 | Validation precedes execution | An executor never sees arguments that violate its own schema |
 | A violation names the parameter | A model can correct a call rather than guess |
 | A non-zero exit is output | Finding nothing is not reported as a failure |
-| A refusal is not a failure | A model retries the right thing |
+| A refusal is distinguishable from a failure | Callers branch on the difference |
 | Truncation is stated | A model never reasons from a part believing it is the whole |
 
 ## 中文
@@ -157,8 +153,7 @@ Anything else it did would be something every tool inherited and no tool could c
 | `result` | 调用者可以期待什么，用同一套 schema 语言 |
 | `execute` | 运行它的那个函数 |
 
-**登记表持有声明；它不持有实现。** 执行者登记一个声明；登记表按它校验一次调用并分发。一个
-同时干活的登记表，会成为一个「每个工具都在其中书写」的地方，而工具们于是共享同一个命运。
+**登记表持有声明；它不持有实现。** 执行者登记一个声明；登记表按它校验一次调用并分发。
 
 **名字在一个实例之内唯一。** 同名登记会替换前一个——这就是部署在没有修补交付它的那个仓库的
 情况下覆盖一个工具的方式。
@@ -199,11 +194,9 @@ sequenceDiagram
 | 工具在运行之前被拒绝 | 拒绝，以及它的理由 |
 | 工具超出其输出上界 | 输出，被截断，并说明截断 |
 
-**「命令以非零退出」是输出，不是错误。** `rg` 什么也没找到时退出 1；`grep` 同样。一个把每
-一次非零退出都报告为错误的工具，会教给模型「什么都没找到是一种失败」。
+**「命令以非零退出」是输出，不是错误。** `rg` 什么也没找到时退出 1；`grep` 同样。
 
-**拒绝与失败可区分。** 「你不可以写那里」与「写入失败了」导致不同的下一步；一个分不清两者的
-模型会去重试那永远不会成功的那个。
+**拒绝与失败可区分。** 「你不可以写那里」与「写入失败了」是两个不同的结果。
 
 #### 输出上界
 
@@ -231,15 +224,14 @@ sequenceDiagram
 | 把工具 schema 组装进提示 | `eutopia-system-prompt` |
 | 决定一个工具意味着什么 | 该工具自己的契约 |
 
-**登记表是一个交换机，这个词是精确的。** 它校验、它路由、它返回。它做的任何别的事，都会成为
-每个工具继承、且没有工具能改变的东西。
+**登记表是一个交换机。** 它校验、它路由、它返回。它不执行任何东西。
 
 #### 本组件保证什么
 
 | 保证 | 后果 |
 |:--|:--|
-| 校验先于执行 | 执行者永远不会看到违反它自己 schema 的参数 |
+| 校验先于执行 | 执行者看不到违反其 schema 的参数 |
 | 违例点名参数 | 模型可以纠正一次调用，而不是猜测 |
 | 非零退出是输出 | 「什么都没找到」不被报告为失败 |
 | 拒绝不是失败 | 模型重试正确的东西 |
-| 截断被陈述 | 模型永远不会从残片推理却以为那是整体 |
+| 截断被陈述 | 残片与整体可区分 |

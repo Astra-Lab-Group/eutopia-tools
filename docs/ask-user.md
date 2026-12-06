@@ -18,8 +18,8 @@ not define the surface that renders the question, and it does not define approva
 **A question has no notion of permission.** Its answer is information; nothing proceeds or stops
 because of it. An approval's answer is a decision; the operation runs or it does not.
 
-**Conflating them produces a component that cannot refuse.** An approval implemented as a question
-would let a model ask "shall I?" and continue on any answer.
+**A question and an approval are separate components, and an approval is not expressed as a
+question.**
 
 ## What a call does
 
@@ -40,9 +40,7 @@ sequenceDiagram
     T->>M: the answer, as a tool result
 ```
 
-**The model receives the answer the way it receives any other result.** There is no special
-protocol: a question whose answer arrived by a different path would be a second way for a model to
-receive text.
+**The model receives the answer as a tool result.**
 
 ## When nobody answers
 
@@ -54,8 +52,7 @@ receive text.
 | The human does not answer in time | An error saying the question timed out |
 | The surface disconnects mid-question | An error saying so |
 
-**Fail rather than wait is the only workable default.** A headless run has no human, and a tool
-that waited would hang the task rather than let the model proceed on its own judgement.
+**A missing surface fails rather than waits.** A headless run has no human.
 
 **The model can act on a failure.** "Nobody answered" is information: it may proceed with a
 default, ask differently, or stop and say what it needs.
@@ -70,8 +67,8 @@ default, ask differently, or stop and say what it needs.
 | A list of choices | The model needs one of a known set |
 | Choices plus free text | Usually — the list may not cover the answer |
 
-**A choice list that could not be escaped would be a menu the human cannot correct.** The model
-proposed the options; it is not authoritative about them.
+**Free text is always accepted alongside a choice list.** The model proposes the options; the
+human is not bound by them.
 
 ## What this tool does not do
 
@@ -109,8 +106,7 @@ proposed the options; it is not authoritative about them.
 **一个问题没有许可的概念。** 它的答案是信息；没有任何东西因为它而继续或停止。一次审批的答案是
 一个决定；操作运行，或者不运行。
 
-**把两者混为一谈，会产出一个无法拒绝的组件。** 实现成一个问题的审批，会让模型问「我可以吗？」
-并对任何答案继续。
+**一个提问与一次审批是两个组件，审批不用提问来表达。**
 
 #### 一次调用做什么
 
@@ -135,7 +131,7 @@ sequenceDiagram
 
 #### 当无人回答
 
-**缺失界面会失败，并告诉模型没有人回答。** 它不会永远阻塞。
+**缺失界面会失败，而不是等待。** 一次无头运行没有人。
 
 | 情形 | 结果 |
 |:--|:--|
