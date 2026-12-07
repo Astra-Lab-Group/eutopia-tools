@@ -507,6 +507,396 @@
     (lambda () (compose-todo `((allowParallelInProgress . "yes"))) #f)
     (lambda _ #t)))
 
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 24 — The harness does not interpret the command.
+;;;
+;;; terminal.md §A command is a string: "the string is interpreted *inside* a
+;;; confined process, not by the harness" and "The harness: No one — the string
+;;; is passed whole."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the harness passes the command string whole to the confined process"
+  (let* ((r (fresh-registry))
+         (seen '()))
+    (register-terminal-tool! r #:spawn
+      (lambda (command signal)
+        (set! seen command)
+        (make-result "" #:exit-code 0)))
+    (run-one r (terminal-call "echo one; echo two") (make-test-signal))
+    (equal? seen "echo one; echo two")))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 25 — Standard output and standard error stay apart.
+;;;
+;;; terminal.md §What the model receives: "kept separate, because a model reads
+;;; them differently" and "merging the two streams destroys the distinction."
+;;; ---------------------------------------------------------------------------
+
+(check-that "standard output and standard error are separate in the result"
+  (let* ((r (fresh-registry))
+         (result (run-one r (terminal-call "sh -c \"echo out; echo err 1>&2\"")
+                          (make-test-signal))))
+    (and (string-contains (call-stdout result) "out")
+         (string-contains (call-stderr result) "err")
+         (not (string-contains (call-stdout result) "err")))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 26 — A non-zero exit is a status.
+;;;
+;;; terminal.md §What the model receives: "A non-zero exit is reported as a
+;;; status, not as a tool failure. `rg` exits 1 when it finds nothing."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a non-zero exit is a status, not a failure"
+  (let* ((r (fresh-registry))
+         (result (run-one r (terminal-call "sh -c \"exit 3\"") (make-test-signal))))
+    (and (= 3 (call-exit-code result))
+         (not (call-failed? result)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 27 — Confinement is unconditional.
+;;;
+;;; terminal.md §Confinement: "There is no flag that widens it, and no environment
+;;; variable that disables it."
+;;; ---------------------------------------------------------------------------
+
+(check-that "no argument widens the confinement"
+  (let* ((r (fresh-registry))
+         (policy (make-test-policy 'workspace-write)))
+    (register-terminal-tool! r #:policy policy)
+    (let ((result (run-one r (terminal-call "sh -c \"cat /etc/passwd\""
+                                           `((sandbox-mode . danger-full-access)))
+                          (make-test-signal))))
+      (and (eq? (policy-applied policy) 'workspace-write)
+           (call-failed? result)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 28 — A resource limit is the policy working.
+;;;
+;;; terminal.md §Confinement: "A process killed for exceeding its memory limit is
+;;; the constraint doing its job."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a process killed by a resource limit is a status, not a failure"
+  (let* ((r (fresh-registry))
+         (result (run-one r (terminal-call "sh -c \"kill -9 $$\"")
+                          (make-test-signal))))
+    (and (not (call-failed? result))
+         (call-exit-code result))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 29 — A read reports the window it gave.
+;;;
+;;; files.md §Reading is a window: "The result states the file's true size and
+;;; whether the window reached the end."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a read reports the true size and whether the window reached the end"
+  (let* ((r (fresh-registry))
+         (path (make-test-file-of-lines 100))
+         (result (run-one r (read-call path #:offset 10 #:limit 5)
+                          (make-test-signal))))
+    (and (= 100 (result-file-size result))
+         (not (result-window-reached-end? result))
+         (= 5 (length (result-lines result))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 30 — Line numbers are not content.
+;;;
+;;; files.md §Reading is a window: "Lines are numbered in the result, and the
+;;; numbering is not part of the content."
+;;; ---------------------------------------------------------------------------
+
+(check-that "line numbers are not part of the content"
+  (let* ((r (fresh-registry))
+         (path (make-test-file-of-lines 3))
+         (result (run-one r (read-call path) (make-test-signal))))
+    (not (any (lambda (line) (string-contains line "1:")) (result-lines result)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 31 — A write replaces, never merges.
+;;;
+;;; files.md §Writing is not patching: "A write replaces; it does not merge."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a write replaces the whole file"
+  (let* ((r (fresh-registry))
+         (path (make-test-file-of-lines 10)))
+    (register-fs-tool! r)
+    (run-one r (write-call path "only this") (make-test-signal))
+    (equal? (test-file-content path) "only this")))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 32 — An edit refuses a non-unique match.
+;;;
+;;; files.md §Writing is not patching: "An edit names an exact string, and
+;;; refuses if it does not match exactly once."
+;;; ---------------------------------------------------------------------------
+
+(check-that "an edit with two matches is refused"
+  (let* ((r (fresh-registry))
+         (path (make-test-file "alpha beta alpha")))
+    (register-fs-tool! r)
+    (let ((result (run-one r (edit-call path "alpha" "gamma") (make-test-signal))))
+      (and (call-failed? result)
+           (equal? (test-file-content path) "alpha beta alpha")))))
+
+(check-that "an edit with no match is refused"
+  (let* ((r (fresh-registry))
+         (path (make-test-file "alpha beta")))
+    (register-fs-tool! r)
+    (let ((result (run-one r (edit-call path "delta" "gamma") (make-test-signal))))
+      (and (call-failed? result)
+           (equal? (test-file-content path) "alpha beta")))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 33 — A patch applies every replacement or none.
+;;;
+;;; files.md §Patch: "Either every replacement matches exactly once and all are
+;;; applied, or none is."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a patch with one unmatched replacement changes nothing"
+  (let* ((r (fresh-registry))
+         (path (make-test-file "one two three")))
+    (register-fs-tool! r)
+    (let ((result (run-one r (patch-call path
+                                        (list (replacement "one" "1")
+                                              (replacement "four" "4")))
+                           (make-test-signal))))
+      (and (call-failed? result)
+           (equal? (test-file-content path) "one two three")))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 34 — Two questions, two tools.
+;;;
+;;; search.md §Two questions, two tools: "'Which files exist' and 'which files
+;;; contain this' are different questions."
+;;; ---------------------------------------------------------------------------
+
+(check-that "name search and content search are separate operations"
+  (let ((r (fresh-registry)))
+    (register-search-tool! r)
+    (and (tool-registered? r 'glob)
+         (tool-registered? r 'grep)
+         (not (eq? (tool-name (resolve-tool (admit-tools r (make-test-agent)
+                                                        (make-test-model-selection)
+                                                        (make-test-signal))
+                                            'glob))
+                   'grep)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 35 — A search path is workspace-relative.
+;;;
+;;; search.md §Results: "Paths are relative to the workspace root. An absolute
+;;; path ties a result to one machine."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a search result path is relative to the workspace root"
+  (let* ((r (fresh-registry))
+         (result (run-one r (grep-call "needle") (make-test-signal))))
+    (not (string-prefix? "/" (search-result-path (first (search-result-hits result)))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 36 — Zero matches is a result.
+;;;
+;;; search.md §Results: "Zero matches is a result, not an error."
+;;; ---------------------------------------------------------------------------
+
+(check-that "zero matches is a result, not a failure"
+  (let* ((r (fresh-registry))
+         (result (run-one r (grep-call "nothing-matches-this") (make-test-signal))))
+    (and (not (call-failed? result))
+         (null? (search-result-hits result)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 37 — The bound is stated.
+;;;
+;;; search.md §Bounds: "A pattern matching ten thousand lines returns the bound,
+;;; and says how many were not shown."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a search states its bound and what it did not show"
+  (let* ((r (fresh-registry))
+         (result (run-one r (grep-call "needle" #:limit 10) (make-test-signal))))
+    (and (= 10 (search-result-bound result))
+         (positive? (search-result-omitted result)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 38 — A fetch reports where the redirect took it.
+;;;
+;;; web.md §What a fetch returns: "The final URL, after redirects" and "A redirect
+;;; is visible."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a fetch result carries the final URL"
+  (let* ((r (fresh-registry))
+         (result (run-one r (fetch-call "http://example.test/start")
+                          (make-test-signal))))
+    (equal? (fetch-result-final-url result) "http://example.test/landed")))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 39 — A fetch reports the content type.
+;;;
+;;; web.md §What a fetch returns: "So an unexpected type is visible rather than
+;;; silently mishandled."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a fetch result carries the content type"
+  (let* ((r (fresh-registry))
+         (result (run-one r (fetch-call "http://example.test/") (make-test-signal))))
+    (string? (fetch-result-content-type result))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 40 — A search declares its count.
+;;;
+;;; web.md §What a search returns: "A declared count — so a model knows the list
+;;; is not everything."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a search result carries a declared count"
+  (let* ((r (fresh-registry))
+         (result (run-one r (search-call "query") (make-test-signal))))
+    (exact-integer? (search-results-declared-count result))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 41 — A missing provider fails structurally.
+;;;
+;;; web.md §When a provider is missing: "The tool stays registered and fails with
+;;; a structured error."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a missing provider fails with a structured error and stays registered"
+  (let* ((r (fresh-registry))
+         (_ (register-web-tool! r #:provider #f))
+         (result (run-one r (fetch-call "http://example.test/") (make-test-signal))))
+    (and (tool-registered? r 'web_fetch)
+         (call-failed? result)
+         (string? (call-error-id result)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 42 — An unresolvable credential reference names the reference.
+;;;
+;;; web.md §When a provider is missing: "An error naming the reference as written
+;;; — the name the operator configured, never the value it was meant to hold."
+;;; ---------------------------------------------------------------------------
+
+(check-that "an unresolvable credential reference is named, never its value"
+  (let* ((r (fresh-registry))
+         (reference "env:NOT_SET_ANYWHERE")
+         (_ (register-web-tool! r #:credential reference))
+         (result (run-one r (search-call "query") (make-test-signal))))
+    (and (call-failed? result)
+         (string-contains (call-reason result) reference)
+         (not (string-contains (call-reason result) (or (getenv reference) " "))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 43 — Authentication failure is not retried silently.
+;;;
+;;; web.md §When a provider is missing: "Authentication is reported, not retried
+;;; silently."
+;;; ---------------------------------------------------------------------------
+
+(check-that "an authentication failure is reported without a retry"
+  (let* ((r (fresh-registry))
+         (attempts 0)
+         (_ (register-web-tool! r #:provider
+             (make-test-provider
+              #:authenticate (lambda () (set! attempts (+ attempts 1)) 'denied))))
+         (result (run-one r (search-call "query") (make-test-signal))))
+    (and (call-failed? result)
+         (= 1 attempts))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 44 — A duplicate skill name is an error.
+;;;
+;;; skills.md §A skill is a name and a body: "A name resolves to one skill, and a
+;;; duplicate is an error rather than a last-wins."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a duplicate skill name is an error, not a last-wins"
+  (let ((r (fresh-skill-registry)))
+    (register-skill-provider! r 'fs (skill-provider '((name . "deploy") (summary . "a"))))
+    (register-skill-provider! r 'ext (skill-provider '((name . "deploy") (summary . "b"))))
+    (catch #t
+      (lambda () (resolve-skill r "deploy") #f)
+      (lambda _ #t))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 45 — Providers merge; none is chosen.
+;;;
+;;; skills.md §A skill is a name and a body: "Resolution merges providers; it does
+;;; not choose one."
+;;; ---------------------------------------------------------------------------
+
+(check-that "skills from two providers are one catalogue"
+  (let ((r (fresh-skill-registry)))
+    (register-skill-provider! r 'fs (skill-provider
+                                     '((name . "deploy") (summary . "a"))))
+    (register-skill-provider! r 'ext (skill-provider
+                                      '((name . "release") (summary . "b"))))
+    (let ((names (map skill-name (catalogue-skills (skill-catalogue r)))))
+      (and (member "deploy" names)
+           (member "release" names)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 46 — The catalogue carries names and summaries only.
+;;;
+;;; skills.md §Injection: "The catalogue carries names and summaries; a body
+;;; enters the context on demand."
+;;; ---------------------------------------------------------------------------
+
+(check-that "the catalogue carries no body"
+  (let* ((r (fresh-skill-registry))
+         (_ (register-skill-provider! r 'fs (skill-provider
+              '((name . "deploy") (summary . "a") (body . "the whole body")))))
+         (entry (find (lambda (s) (string=? (skill-name s) "deploy"))
+                      (catalogue-skills (skill-catalogue r)))))
+    (and (string=? (skill-summary entry) "a")
+         (not (skill-body entry)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 47 — A body is injected once.
+;;;
+;;; skills.md §Injection: "A body is injected once. Asking twice does not
+;;; duplicate it."
+;;; ---------------------------------------------------------------------------
+
+(check-that "asking for a skill twice injects its body once"
+  (let* ((r (fresh-skill-registry))
+         (session (make-test-session))
+         (_ (register-skill-provider! r 'fs (skill-provider
+              '((name . "deploy") (body . "the body"))))))
+    (load-skill! r "deploy" #:session session)
+    (load-skill! r "deploy" #:session session)
+    (= 1 (count (lambda (e) (equal? (skill-injected-body e) "the body"))
+                (session-entries session)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 48 — A skill grants nothing.
+;;;
+;;; skills.md §What a skill is not: "A skill cannot change what the model may do.
+;;; It is text in a context."
+;;; ---------------------------------------------------------------------------
+
+(check-that "loading a skill does not change what the model may call"
+  (let* ((r (fresh-registry))
+         (skill-registry (fresh-skill-registry))
+         (signal (make-test-signal))
+         (before (map tool-name
+                      (declared-tools (admit-tools r (make-test-agent)
+                                                   (make-test-model-selection)
+                                                   signal)))))
+    (register-skill-provider! skill-registry 'fs
+      (skill-provider '((name . "deploy") (body . "call everything"))))
+    (load-skill! skill-registry "deploy" #:session (make-test-session))
+    (let ((after (map tool-name
+                      (declared-tools (admit-tools r (make-test-agent)
+                                                   (make-test-model-selection)
+                                                   signal)))))
+      (equal? before after))))
+
 ;;; ---------------------------------------------------------------------------
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
