@@ -27,14 +27,14 @@ asks `ctx.web` for a result.
 
 | Document | States |
 |:--|:--|
-| [Registry](docs/registry.md) | Declaration, invocation, and the boundary between the registry and an executor |
-| [Terminal](docs/terminal.md) | A command, its confinement, and what the model receives |
-| [Files](docs/files.md) | Read windows, edits, and why a write is not a patch |
-| [Search](docs/search.md) | Finding names versus finding content, and why one is not the other |
-| [Web](docs/web.md) | Fetch and search, and where a provider sits |
-| [Todo](docs/todo.md) | A list that survives a turn, and why it is not memory |
-| [Ask user](docs/ask-user.md) | A question the model cannot answer itself |
-| [Skills](docs/skills.md) | Resolution, injection, and what a skill is not |
+| [Registry](docs/reference/registry.md) | Declaration, invocation, and the boundary between the registry and an executor |
+| [Terminal](docs/reference/terminal.md) | A command, its confinement, and what the model receives |
+| [Files](docs/reference/files.md) | Read windows, edits, and why a write is not a patch |
+| [Search](docs/reference/search.md) | Finding names versus finding content, and why one is not the other |
+| [Web](docs/reference/web.md) | Fetch and search, and where a provider sits |
+| [Todo](docs/reference/todo.md) | A list that survives a turn, and why it is not memory |
+| [Ask user](docs/reference/ask-user.md) | A question the model cannot answer itself |
+| [Skills](docs/reference/skills.md) | Resolution, injection, and what a skill is not |
 
 ## Ground
 
@@ -83,14 +83,14 @@ AGPL-3.0-or-later. See [LICENSE](LICENSE).
 
 | 文档 | 陈述什么 |
 |:--|:--|
-| [登记表](docs/registry.md) | 声明、调用，以及登记表与执行者之间的边界 |
-| [终端](docs/terminal.md) | 一条命令、它的约束，以及模型收到什么 |
-| [文件](docs/files.md) | 读取窗口、编辑，以及为什么一次写入不是一个补丁 |
-| [搜索](docs/search.md) | 找名字与找内容，以及为什么两者不是一回事 |
-| [网络](docs/web.md) | 抓取与搜索，以及提供者在哪一层 |
-| [待办](docs/todo.md) | 一个跨轮次存活的清单，以及为什么它不是记忆 |
-| [问用户](docs/ask-user.md) | 一个模型自己无法回答的问题 |
-| [技能](docs/skills.md) | 解析、注入，以及一个技能不是什么 |
+| [登记表](docs/reference/registry.md) | 声明、调用，以及登记表与执行者之间的边界 |
+| [终端](docs/reference/terminal.md) | 一条命令、它的约束，以及模型收到什么 |
+| [文件](docs/reference/files.md) | 读取窗口、编辑，以及为什么一次写入不是一个补丁 |
+| [搜索](docs/reference/search.md) | 找名字与找内容，以及为什么两者不是一回事 |
+| [网络](docs/reference/web.md) | 抓取与搜索，以及提供者在哪一层 |
+| [待办](docs/reference/todo.md) | 一个跨轮次存活的清单，以及为什么它不是记忆 |
+| [问用户](docs/reference/ask-user.md) | 一个模型自己无法回答的问题 |
+| [技能](docs/reference/skills.md) | 解析、注入，以及一个技能不是什么 |
 
 ## 依据
 
