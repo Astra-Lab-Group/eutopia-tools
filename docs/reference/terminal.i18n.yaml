@@ -1,0 +1,26 @@
+# Bilingual-pair consistency record for terminal.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # Terminal
+  en: 8f72bd239059a43d
+  zh: e3b0c44298fc1c14
+/2/2:  # Terminal › Scope
+  en: 9c917e71ea283df2
+  zh: a0f43a62474be857
+/3/3:  # Terminal › A command is a string, and that is deliberate
+  en: da602c83d7ff2464
+  zh: cf9af961781f1454
+/4/4:  # Terminal › What the model receives
+  en: cc86323d182a043b
+  zh: b748ee89e91b9463
+/5/5:  # Terminal › Confinement
+  en: 4e18cb0180a8e374
+  zh: c6bd6998ed1bf39a
+/6/6:  # Terminal › What this tool does not do
+  en: abfe37e9c8bc7442
+  zh: ca129cc0255a7c0c
+/7/7:  # Terminal › What this tool guarantees
+  en: 41048e1953abb65e
+  zh: 2fb7d7ce772840c3
