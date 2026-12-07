@@ -4,9 +4,18 @@
 
 SHELL := /bin/bash
 
-.PHONY: check pairing contracts site clean
+.PHONY: check docs contract site clean
 
-check: pairing contracts
+# The documents themselves: they hold together, and they say what the
+# architecture says about this repository. Nothing here needs an implementation.
+docs: pairing contracts
+
+# The contracts as executable assertions, against the implementation. This is a
+# different question from whether the documents are sound, and it cannot be
+# answered until there is something to run it against.
+contract: invariants
+
+check: docs contract
 
 # Every bilingual pair was edited together.
 pairing:
@@ -15,6 +24,17 @@ pairing:
 # Every component this repository ships has a contract document.
 contracts:
 	python3 scripts/verify-contracts.py
+
+# The contracts in docs/reference/, as executable assertions. The suite is written
+# against the documents, so it runs before there is anything to run it against: with
+# no implementation it fails loudly rather than passing by having nothing to check.
+invariants:
+	@if [ ! -f src/eutopia/tools.scm ]; then \
+	  echo "no implementation at src/eutopia/tools.scm"; \
+	  echo "the contract suite cannot run"; \
+	  exit 1; \
+	fi
+	guile -L src test/invariants.scm
 
 site:
 	mkdocs build --clean --strict
