@@ -6,7 +6,7 @@ What a model can call, and how a call reaches a capability.
 
 ## What this repository is
 
-Eight components: the registry a tool is declared to, and the seven tools a complete agent has.
+Eight components: the registry a tool is declared to, and the eight tools a complete agent has.
 
 | Component | Responsibility |
 |:--|:--|
@@ -17,6 +17,7 @@ Eight components: the registry a tool is declared to, and the seven tools a comp
 | `eutopia-tool-web` | Fetches a page and searches the web |
 | `eutopia-tool-todo` | Tracks a task list across a turn |
 | `eutopia-tool-ask-user` | Asks the user a question and waits for an answer |
+| `eutopia-tool-subagent` | Offers delegation: start a subordinate agent and read its answer |
 | `eutopia-skill` | Resolves a named skill from whatever provider supplies it |
 
 **A tool orchestrates a capability; it does not implement one.** A terminal tool does not
@@ -63,7 +64,7 @@ AGPL-3.0-or-later. See [LICENSE](LICENSE).
 
 ## 这是什么
 
-八个组件：一张工具被声明进去的登记表，以及一个完整智能体所拥有的七个工具。
+八个组件：一张工具被声明进去的登记表，以及一个完整智能体所拥有的八个工具。
 
 | 组件 | 职责 |
 |:--|:--|
