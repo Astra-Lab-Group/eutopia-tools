@@ -52,6 +52,7 @@ distinguishable from "searching is not something I do".
 |:--|:--|
 | No provider configured | An error naming the missing provider |
 | The provider cannot authenticate | An error naming the credential, not its value |
+| The credential reference itself does not resolve | An error naming the reference as written — the name the operator configured, never the value it was meant to hold |
 | The provider returned an error | The provider's error, as a failure |
 
 **Authentication is reported, not retried silently.** An expired credential is an operator's
