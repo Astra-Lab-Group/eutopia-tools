@@ -1,0 +1,26 @@
+# Bilingual-pair consistency record for skills.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # Skills
+  en: 132f9a16b51b8182
+  zh: e3b0c44298fc1c14
+/2/2:  # Skills › Scope
+  en: 138b6abb4e825428
+  zh: 8d13890bed4a0a23
+/3/3:  # Skills › A skill is a name and a body
+  en: 15bbd67a25142b7a
+  zh: 276f0f94399339ed
+/4/4:  # Skills › Injection
+  en: 03341d78adc41789
+  zh: 338199ef6bb45e2f
+/5/5:  # Skills › What a skill is not
+  en: 08f8dc2778b472e3
+  zh: a5adbfc76463b016
+/6/6:  # Skills › Providers
+  en: 828eac2150aeb183
+  zh: 2c6e1f7c2a6b4e4a
+/7/7:  # Skills › What this component guarantees
+  en: 47e7fe6a080509fc
+  zh: bf1dc6693586cdb5

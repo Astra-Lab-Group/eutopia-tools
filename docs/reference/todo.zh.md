@@ -1,61 +1,4 @@
-# Todo
-
-English | [中文](#中文)
-
-## Scope
-
-This document fixes `eutopia-tool-todo`: a task list the model maintains across a turn. It does
-not define the session record it writes into — that is
-[Session](https://github.com/Astra-Lab-Group/eutopia/blob/master/docs/session.md) — and it does
-not decide whether a task is worth doing.
-
-## A list, replaced whole
-
-**Every call writes the entire list.** There is no add, no remove, no reorder as separate
-operations.
-
-| Why whole | Because |
-|:--|:--|
-| The model holds the plan | A partial update requires it to remember what it did not say |
-| Replay is last-write-wins | One snapshot is one event, and a fold over snapshots is trivial |
-| A stale item cannot hide | Anything not in the newest list is not on the list |
-
-**A partial update is not an operation.** The model's intention is the whole list; the list it
-writes is the list.
-
-## What a todo is not
-
-| Not a todo list | What that is |
-|:--|:--|
-| Memory | A todo dies with the task; memory is meant to outlive it |
-| A plan the harness enforces | It is the model's own bookkeeping |
-| A record of what was done | The session record is |
-| A source of truth for the user | The interface reads the session, and the list is one entry in it |
-
-**Nothing enforces the list.** A model may write a list, ignore it, and write another. The list
-is the model's own bookkeeping.
-
-## Where it lives
-
-**A todo write appends a snapshot to the calling agent's session.** The list is not state held by
-this tool: it is an event in the record, and the current list is the newest snapshot.
-
-**A caller with no owning agent is rejected.** The list belongs to an agent's task; a call from
-outside one has no list to replace.
-
-**The list survives a restart and appears on resume, because it is an event in the record.**
-
-## What this tool guarantees
-
-| Guarantee | Consequence |
-|:--|:--|
-| Every call replaces the list | No partial update to reconstruct |
-| The list is session state | It survives a restart and appears on resume |
-| Nothing enforces it | The model's bookkeeping is not a harness workflow |
-| It is not memory | A task's list does not become a permanent fact |
-## 中文
-
-### 待办
+# 待办
 
 #### 范围
 
@@ -75,6 +18,20 @@ outside one has no list to replace.
 
 **一个部分更新的协议会是同一个清单的第二种表示。** 模型的意图是整份清单；把它表达成一次 diff，
 意味着 harness 必须从一串增量中重建一个意图，而重建可能与意图相左。
+
+#### 同时可以有多少项进行中
+
+**是否允许几项同时进行中，在工具被组合时声明，没有缺省。** 省略它的组合在装载时失败；不是
+布尔值的取值被拒绝。
+
+| 取值 | 清单允许什么 |
+|:--|:--|
+| `true` | 多项标记为进行中——供同时跑多路工作的智能体 |
+| `false` | 一次一项——单一进行中的纪律 |
+
+**没有缺省，是因为两者不可互换。** 一个同时跑子智能体和命令的智能体需要 `true`；一个一次只做
+一件事的智能体，被一个显示三项已开始的清单所欺骗。悄悄选一个，会把错误的纪律放在拿到另一个
+取值的那个智能体下面。
 
 #### 一个待办不是什么
 

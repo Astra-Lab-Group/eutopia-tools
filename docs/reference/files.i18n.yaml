@@ -1,0 +1,26 @@
+# Bilingual-pair consistency record for files.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # Files
+  en: 8e380a2f2abd5028
+  zh: e3b0c44298fc1c14
+/2/2:  # Files › Scope
+  en: ff5dc9bd00039344
+  zh: c404c54e86300a02
+/3/3:  # Files › Reading is a window, not a file
+  en: 501367142e740120
+  zh: 9b91509cf4f7c508
+/4/4:  # Files › Writing is not patching
+  en: 528ced7b0438fd87
+  zh: f96d9a148a94a4b9
+/5/5:  # Files › Patch
+  en: 2ed246a929ff1c16
+  zh: 8297bd232724e23b
+/6/6:  # Files › What is not a file tool's job
+  en: ff489fcd4f0749f0
+  zh: 05506148179ca6e6
+/7/7:  # Files › What this tool guarantees
+  en: 9f987c87f57ca382
+  zh: 3bf66c0834057dd0

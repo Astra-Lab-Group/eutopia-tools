@@ -1,0 +1,41 @@
+# Bilingual-pair consistency record for registry.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # Registry
+  en: 1f44bd80e74a324c
+  zh: e3b0c44298fc1c14
+/2/2:  # Registry › Scope
+  en: f14f3748fd9cd92d
+  zh: dd480aebee0cf2af
+/3/3:  # Registry › A tool is a declaration
+  en: 7d03974e01db37b9
+  zh: 01a4fffd76bf56f2
+/4/4:  # Registry › The call
+  en: 011790013ee192d5
+  zh: 00a8c6eb383c0c2d
+/5/5:  # Registry › Which tools this step admits
+  en: 0f404b5ae529ce8b
+  zh: 76f3d7a3c65d3830
+/6/6:  # Registry › Several calls in one step
+  en: 9a10313c27d51d25
+  zh: 5fdcd9728e3ce3ae
+/7/7:  # Registry › Cancellation
+  en: 54a3a5842591471a
+  zh: b7ad8897ccb7cc71
+/8/8:  # Registry › Two shapes of a result
+  en: 4d03ff065f6a0532
+  zh: 2c5f32772fc5b1be
+/9/9:  # Registry › Results
+  en: c8ad3b34f87a3925
+  zh: 92777d139628e915
+/10/10:  # Registry › Output bounds
+  en: 4138fe951d1cf37e
+  zh: 40aaa0568062e384
+/11/11:  # Registry › What the registry does not do
+  en: f82f43ba3c6e11f0
+  zh: a274d033b9f050c5
+/12/12:  # Registry › What this component guarantees
+  en: c306a2b7336c51f4
+  zh: d490dbb40305c8cc
