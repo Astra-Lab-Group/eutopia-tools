@@ -22,14 +22,25 @@ theme:
     - content.code.copy
 
 nav:
-  - Registry: index.md
-  - Terminal: terminal.md
-  - Files: files.md
-  - Search: search.md
-  - Web: web.md
-  - Todo: todo.md
-  - Ask user: ask-user.md
-  - Skills: skills.md
+  - Home:
+      - English: index.md
+  - Reference:
+      - Registry: reference/registry.md
+      - Registry (中文): reference/registry.zh.md
+      - Terminal: reference/terminal.md
+      - Terminal (中文): reference/terminal.zh.md
+      - Files: reference/files.md
+      - Files (中文): reference/files.zh.md
+      - Search: reference/search.md
+      - Search (中文): reference/search.zh.md
+      - Web: reference/web.md
+      - Web (中文): reference/web.zh.md
+      - Todo: reference/todo.md
+      - Todo (中文): reference/todo.zh.md
+      - Ask user: reference/ask-user.md
+      - Ask user (中文): reference/ask-user.zh.md
+      - Skills: reference/skills.md
+      - Skills (中文): reference/skills.zh.md
 
 markdown_extensions:
   - admonition

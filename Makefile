@@ -4,13 +4,13 @@
 
 SHELL := /bin/bash
 
-.PHONY: check bilingual contracts site clean
+.PHONY: check pairing contracts site clean
 
-check: bilingual contracts
+check: pairing contracts
 
-# Both languages of every document are present and complete.
-bilingual:
-	python3 scripts/verify-bilingual.py
+# Every bilingual pair was edited together.
+pairing:
+	python3 scripts/verify-pairing.py
 
 # Every component this repository ships has a contract document.
 contracts:
