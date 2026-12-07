@@ -1007,6 +1007,21 @@
     (and (not (subagent-live? a))
          (not (subagent-live? b)))))
 
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 56 — A choice list can be escaped.
+;;;
+;;; ask-user.md §Choices: "Free text is always accepted alongside a choice list.
+;;; The model proposes the options; the human is not bound by them."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a human may answer with text that is not one of the choices"
+  (let* ((asked (ask-once (answerer-that-answers "something else entirely")
+                          #:choices '("yes" "no"))))
+    (and (answer? asked)
+         (string=? (question-answer asked) "something else entirely")
+         (not (member (question-answer asked) '("yes" "no"))))))
+
 ;;; ---------------------------------------------------------------------------
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
