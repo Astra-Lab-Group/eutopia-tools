@@ -1,0 +1,29 @@
+# Bilingual-pair consistency record for web.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # Web
+  en: ccd535ba9aaf9714
+  zh: e3b0c44298fc1c14
+/2/2:  # Web › Scope
+  en: b9cfdc74cebf75ca
+  zh: 665d9a069aa55f3b
+/3/3:  # Web › Two tools, one provider seam
+  en: 47270f0b1b0b9fb4
+  zh: 5c5ab716a4b419b5
+/4/4:  # Web › What a fetch returns
+  en: f8c608472b5a1481
+  zh: 31837b15efa4072e
+/5/5:  # Web › What a search returns
+  en: 35bac50a2d2906ee
+  zh: c37f04f813d994c3
+/6/6:  # Web › When a provider is missing
+  en: bb255aaebe72ee6e
+  zh: c796d0129ca85d08
+/7/7:  # Web › What this tool does not do
+  en: 8e6261bd4863a3fa
+  zh: 1627b43ce779a543
+/8/8:  # Web › What this tool guarantees
+  en: 3155b50457adca6b
+  zh: c70e164d53f1d0ef
