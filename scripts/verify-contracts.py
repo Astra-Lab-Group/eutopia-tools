@@ -24,6 +24,7 @@ COMPONENTS = {
     "eutopia-tool-web": "web",
     "eutopia-tool-todo": "todo",
     "eutopia-tool-ask-user": "ask-user",
+    "eutopia-tool-subagent": "subagent",
     "eutopia-skill": "skills",
 }
 
