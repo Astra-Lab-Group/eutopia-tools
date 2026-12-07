@@ -1,6 +1,6 @@
 # eutopia-tools
 
-Eight components: the registry a tool is declared to, and the seven tools a complete agent has.
+Eight components: the registry a tool is declared to, and the eight tools a complete agent has.
 
 | Component | Contract |
 |:--|:--|
@@ -11,6 +11,7 @@ Eight components: the registry a tool is declared to, and the seven tools a comp
 | `eutopia-tool-web` | [Web](reference/web.md) |
 | `eutopia-tool-todo` | [Todo](reference/todo.md) |
 | `eutopia-tool-ask-user` | [Ask user](reference/ask-user.md) |
+| `eutopia-tool-subagent` | [Subagent](reference/subagent.md) |
 | `eutopia-skill` | [Skills](reference/skills.md) |
 
 **A tool orchestrates a capability; it does not implement one.** A terminal tool starts `rg`; a
@@ -23,7 +24,7 @@ The design this implements is [Eutopia's architecture](https://github.com/Astra-
 # eutopia-tools（中文）
 
 
-八个组件：一张工具被声明进去的登记表，以及一个完整智能体所拥有的七个工具。
+八个组件：一张工具被声明进去的登记表，以及一个完整智能体所拥有的八个工具。
 
 | 组件 | 契约 |
 |:--|:--|
@@ -34,6 +35,7 @@ The design this implements is [Eutopia's architecture](https://github.com/Astra-
 | `eutopia-tool-web` | [网络](reference/web.md) |
 | `eutopia-tool-todo` | [待办](reference/todo.md) |
 | `eutopia-tool-ask-user` | [问用户](reference/ask-user.md) |
+| `eutopia-tool-subagent` | [子智能体](reference/subagent.md) |
 | `eutopia-skill` | [技能](reference/skills.md) |
 
 **一个工具编排一项能力；它不实现一项能力。** 一个终端工具启动 `rg`；一个网络工具向 `ctx.web`
