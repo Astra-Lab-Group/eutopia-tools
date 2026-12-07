@@ -39,6 +39,8 @@ nav:
       - Todo (中文): reference/todo.zh.md
       - Ask user: reference/ask-user.md
       - Ask user (中文): reference/ask-user.zh.md
+      - Subagent: reference/subagent.md
+      - Subagent (中文): reference/subagent.zh.md
       - Skills: reference/skills.md
       - Skills (中文): reference/skills.zh.md
 
