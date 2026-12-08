@@ -26,6 +26,7 @@ COMPONENTS = {
     "eutopia-tool-ask-user": "ask-user",
     "eutopia-tool-subagent": "subagent",
     "eutopia-skill": "skills",
+    "eutopia-tool-credential": "credential",
 }
 
 DOCUMENTS = sorted(COMPONENTS.values())
