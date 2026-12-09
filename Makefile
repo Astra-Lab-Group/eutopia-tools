@@ -17,7 +17,7 @@ docs: pairing contracts
 # regression in the half that does hold.
 contract: invariants
 
-check: docs compile
+check: docs compile contract
 
 # Every source file compiles, and the compiler's warnings are the check. `guild compile`
 # names the file, line and column; a hand-run load only says that something failed. -W3 turns
