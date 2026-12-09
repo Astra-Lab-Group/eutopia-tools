@@ -734,6 +734,7 @@
 
 (check-that "a search result path is relative to the workspace root"
   (let* ((r (fresh-registry))
+         (_ (register-search-tool! r #:root (make-test-workspace)))
          (result (run-one r (grep-call "needle") (make-test-signal))))
     (not (string-prefix? "/" (search-result-path (first (search-result-hits result)))))))
 
@@ -745,6 +746,7 @@
 
 (check-that "zero matches is a result, not a failure"
   (let* ((r (fresh-registry))
+         (_ (register-search-tool! r #:root (make-test-workspace)))
          (result (run-one r (grep-call "nothing-matches-this") (make-test-signal))))
     (and (not (call-failed? result))
          (null? (search-result-hits result)))))
@@ -758,6 +760,7 @@
 
 (check-that "a search states its bound and what it did not show"
   (let* ((r (fresh-registry))
+         (_ (register-search-tool! r #:root (make-test-workspace)))
          (result (run-one r (grep-call "needle" #:limit 10) (make-test-signal))))
     (and (= 10 (search-result-bound result))
          (positive? (search-result-omitted result)))))

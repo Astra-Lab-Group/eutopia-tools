@@ -23,7 +23,8 @@
             make-test-file make-test-file-of-lines test-file-content
             test-file-append! entry-canonical-value entry-content
             loop-asks-again? approval-outcome question-call-id
-            wait-entry? wait-entry-call-id policy-applied))
+            wait-entry? wait-entry-call-id policy-applied
+            make-test-workspace))
 
 ;; ---------------------------------------------------------------------------
 ;; The cancellation signal
@@ -194,3 +195,23 @@
   "What a policy decided to apply. A call must not be able to change it."
   (let ((p (assq 'kind (cdr policy))))
     (and p (cadr p))))
+
+(define (make-test-workspace . args)
+  "A directory with the files a search assertion needs: one that matches `needle` more than
+   once, one that does not match, and a nested directory."
+  (let ((root (string-append "/tmp/eutopia-tools-ws-"
+                             (number->string (get-internal-real-time))
+                             "-" (number->string (random 1000000)))))
+    (mkdir root)
+    (mkdir (string-append root "/sub"))
+    (call-with-output-file (string-append root "/a.txt")
+      (lambda (port)
+        (let loop ((i 1))
+          (when (<= i 40)
+            (display (if (even? i) "a needle here\n" "nothing\n") port)
+            (loop (+ i 1))))))
+    (call-with-output-file (string-append root "/sub/b.txt")
+      (lambda (port) (display "another needle\n" port)))
+    (call-with-output-file (string-append root "/c.txt")
+      (lambda (port) (display "no match at all\n" port)))
+    root))
