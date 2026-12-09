@@ -158,19 +158,27 @@
 
 ;; A result carries two projections. The canonical value is what a caller needs; the content
 ;; blocks are what enters the record. Only one of them is recorded.
-(define (make-result status . args)
-  (list 'result
-        (list 'status status)
-        (list 'canonical-value (karg args #:canonical-value #f))
-        (list 'content (or (karg args #:content #f) '()))
-        (list 'concludes-turn (or (karg args #:concludes-turn #f) #f))
-        (list 'aborted (or (karg args #:aborted #f) #f))
-        (list 'reason (karg args #:reason #f))
-        (list 'exit-code (karg args #:exit-code #f))
-        (list 'stdout (karg args #:stdout #f))
-        (list 'stderr (karg args #:stderr #f))
-        (list 'timed-out (or (karg args #:timed-out #f) #f))
-        (list 'error-id (karg args #:error-id #f))))
+(define (make-result . args)
+  "A result. Its status defaults to ok: a body that returns normally succeeded, and a body that
+   fails raises. \"(make-result #:exit-code 1)\" is a succeeded call that exited non-zero."
+  ;; A leading symbol is the status; keywords are arguments. Anything else means no status was
+  ;; given, and a body that returned normally succeeded.
+  (let* ((first (and (pair? args) (car args)))
+         (has-status (and (symbol? first) (not (keyword? first))))
+         (status (if has-status first 'ok))
+         (rest (if has-status (cdr args) args)))
+    (list 'result
+          (list 'status status)
+          (list 'canonical-value (karg rest #:canonical-value #f))
+          (list 'content (or (karg rest #:content #f) '()))
+          (list 'concludes-turn (or (karg rest #:concludes-turn #f) #f))
+          (list 'aborted (or (karg rest #:aborted #f) #f))
+          (list 'reason (karg rest #:reason #f))
+          (list 'exit-code (karg rest #:exit-code #f))
+          (list 'stdout (karg rest #:stdout #f))
+          (list 'stderr (karg rest #:stderr #f))
+          (list 'timed-out (or (karg rest #:timed-out #f) #f))
+          (list 'error-id (karg rest #:error-id #f)))))
 
 (define (rfield result key)
   "A field of a call or a result.
@@ -209,8 +217,9 @@
   (let ((r (as-result c)))
     (and r
          (not (result-ok? r))
-         ;; invalid-arguments means the executor was never reached.
-         (not (eq? (rfield r 'error-id) 'invalid-arguments))
+         ;; These mean the executor was never reached: a refusal, not a failure.
+         (not (memq (rfield r 'error-id)
+                    '(invalid-arguments confinement-refused)))
          #t)))
 (define (call-skipped? c) (and (rfield c 'skipped) #t))
 (define (call-aborted? c)

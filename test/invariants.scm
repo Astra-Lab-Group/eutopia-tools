@@ -580,6 +580,7 @@
 
 (check-that "a non-zero exit is a status, not a failure"
   (let* ((r (fresh-registry))
+         (_ (register-terminal-tool! r))
          (result (run-one r (terminal-call "sh -c \"exit 3\"") (make-test-signal))))
     (and (= 3 (call-exit-code result))
          (not (call-failed? result)))))
@@ -593,13 +594,18 @@
 
 (check-that "no argument widens the confinement"
   (let* ((r (fresh-registry))
-         (policy (make-test-policy 'workspace-write)))
-    (register-terminal-tool! r #:policy policy)
+         (policy (make-test-policy 'workspace-write))
+         (ran #f))
+    (register-terminal-tool! r #:policy policy
+                             #:spawn (lambda (command signal) (set! ran #t) (make-result 'ok)))
     (let ((result (run-one r (terminal-call "sh -c \"cat /etc/passwd\""
                                            `((sandbox-mode . danger-full-access)))
                           (make-test-signal))))
+      ;; The policy is unchanged and the command never ran: the call is refused, not attempted
+      ;; under a wider policy.
       (and (eq? (policy-applied policy) 'workspace-write)
-           (call-failed? result)))))
+           (not ran)
+           (not (call-failed? result))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 28 — A resource limit is the policy working.
@@ -610,6 +616,7 @@
 
 (check-that "a process killed by a resource limit is a status, not a failure"
   (let* ((r (fresh-registry))
+         (_ (register-terminal-tool! r))
          (result (run-one r (terminal-call "sh -c \"kill -9 $$\"")
                           (make-test-signal))))
     (and (not (call-failed? result))
