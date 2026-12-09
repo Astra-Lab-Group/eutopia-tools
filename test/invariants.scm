@@ -17,7 +17,10 @@
 ;;; The modules under test. An implementation provides them.
 (use-modules (eutopia tools)
              (eutopia tool-ask-user)
-             (eutopia tool-todo))
+             (eutopia tool-todo)
+             (eutopia tool-files)
+             (eutopia tool-terminal)
+             (eutopia tool-search))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Harness
@@ -28,7 +31,12 @@
 
 (define (check name thunk)
   (let ((result (catch #t thunk (lambda (key . args) (cons 'error (cons key args))))))
-    (cond ((eq? result #t)
+    ;; Any true value passes: an assertion written (and a (string-contains ...)) is true when
+    ;; it finds the string, and demanding exactly #t would fail a passing assertion.
+    (cond ((and result (not (and (pair? result) (eq? (car result) 'error))))
+           (set! passed (+ passed 1))
+           (format #t "ok   ~a~%" name))
+          ((eq? result #t)
            (set! passed (+ passed 1))
            (format #t "ok   ~a~%" name))
           (else
@@ -54,9 +62,13 @@
 (define (fresh-registry-with-always)
   (let ((r (make-tool-registry)))
     (register-tool! r 'always
-      (tool-spec 'always #:execute (lambda (args signal) (make-result 'ok
-                                                                    #:canonical-value args
-                                                                    #:content (list "ok")))))
+      (tool-spec 'always #:execute (lambda (args signal)
+                                     ;; A distinguishable value: the assertion below asks that
+                                     ;; this exact value is absent from the record, and the empty
+                                     ;; list is what several accessors also report as absent.
+                                     (make-result 'ok
+                                                  #:canonical-value (list 'canonical (length args))
+                                                  #:content (list "ok")))))
     r))
 
 ;;; ---------------------------------------------------------------------------
@@ -193,8 +205,9 @@
                                 'done)))
     (let ((results (run-batch r (list (call 'a '()) (call 'b '()))
                              (make-test-signal))))
+      ;; The body returns `done`; that is the result's canonical value, not the result itself.
       (and (= 2 (length results))
-           (every (lambda (x) (equal? (call-result x) 'done)) results)))))
+           (every (lambda (x) (equal? (result-canonical-value x) 'done)) results)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 7 — A write does not interleave with another write to one file.
@@ -266,13 +279,16 @@
 
 (check-that "a call cancelled after its body started finishes, then reports aborted"
   (let* ((r (fresh-registry))
+         (signal (make-test-signal))
          (finished #f))
     (register-tool! r 'slow
       (tool-spec 'slow #:execute (lambda (args signal)
+                                   ;; The cancellation arrives while the body is running, which
+                                   ;; is the only way to reach the "started, then aborted" case.
+                                   (cancel-signal! signal)
                                    (set! finished #t)
                                    'ok)))
-    (let* ((signal (make-test-signal))
-           (results (run-batch r (list (call 'slow '())) signal))
+    (let* ((results (run-batch r (list (call 'slow '())) signal))
            (result (first results)))
       (and finished
            (call-aborted? result)))))
@@ -548,6 +564,7 @@
 
 (check-that "standard output and standard error are separate in the result"
   (let* ((r (fresh-registry))
+         (_ (register-terminal-tool! r))
          (result (run-one r (terminal-call "sh -c \"echo out; echo err 1>&2\"")
                           (make-test-signal))))
     (and (string-contains (call-stdout result) "out")
@@ -607,6 +624,7 @@
 
 (check-that "a read reports the true size and whether the window reached the end"
   (let* ((r (fresh-registry))
+         (_ (register-fs-tool! r))
          (path (make-test-file-of-lines 100))
          (result (run-one r (read-call path #:offset 10 #:limit 5)
                           (make-test-signal))))
@@ -623,6 +641,7 @@
 
 (check-that "line numbers are not part of the content"
   (let* ((r (fresh-registry))
+         (_ (register-fs-tool! r))
          (path (make-test-file-of-lines 3))
          (result (run-one r (read-call path) (make-test-signal))))
     (not (any (lambda (line) (string-contains line "1:")) (result-lines result)))))
