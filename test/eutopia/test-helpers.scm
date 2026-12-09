@@ -12,6 +12,8 @@
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (ice-9 threads)
+  #:use-module (ice-9 textual-ports)
+  #:use-module (eutopia tools)
   #:export (make-test-signal
             make-test-session session-entries
             make-test-agent make-test-model-selection
@@ -20,7 +22,8 @@
             make-test-provider
             make-test-file make-test-file-of-lines test-file-content
             test-file-append! entry-canonical-value entry-content
-            loop-asks-again? object))
+            loop-asks-again? approval-outcome question-call-id
+            wait-entry? wait-entry-call-id policy-applied))
 
 ;; ---------------------------------------------------------------------------
 ;; The cancellation signal
@@ -117,12 +120,13 @@
 ;; Files
 ;; ---------------------------------------------------------------------------
 
-(define (make-test-file)
-  "A fresh empty file, and its path."
+(define (make-test-file . args)
+  "A fresh file holding CONTENT when one is given, and its path."
   (let ((path (string-append "/tmp/eutopia-tools-test-"
                              (number->string (get-internal-real-time))
-                             "-" (number->string (random 1000000)))))
-    (call-with-output-file path (lambda (port) #t))
+                             "-" (number->string (random 1000000))))
+        (content (if (pair? args) (car args) "")))
+    (call-with-output-file path (lambda (port) (display content port)))
     path))
 
 (define (make-test-file-of-lines n)
@@ -138,10 +142,10 @@
 
 (define (test-file-content path)
   (call-with-input-file path
-    (lambda (port) (let loop ((acc '()) (line (read-line port)))
+    (lambda (port) (let loop ((acc '()) (line (get-line port)))
                      (if (eof-object? line)
                          (string-concatenate (reverse acc))
-                         (loop (cons line acc) (read-line port)))))))
+                         (loop (cons line acc) (get-line port)))))))
 
 (define (test-file-append! path text)
   "Append TEXT to PATH, creating it when it does not exist."
@@ -160,13 +164,33 @@
 
 (define (loop-asks-again? session)
   "Whether the loop would ask the model again after this step. A result that concludes the turn
-   sets the session's last step to committed; anything else leaves the loop asking."
+   leaves the loop finished; anything else leaves it asking."
   (let ((entries (vector-ref session 1)))
     (and (pair? entries)
-         (not (assq 'concluded (car entries))))))
+         (let ((p (assq 'concluded (car entries))))
+           ;; No entry at all means no step concluded.
+           (not (and p (cdr p)))))))
 
-;; A parameter shape: each field is (name type), written bare as the contract writes it. The
-;; fields are data — `path` names a parameter, it is not a variable — so the form quotes them.
-(define-syntax object
-  (syntax-rules ()
-    ((_ field ...) (list 'object '(field ...)))))
+(define (approval-outcome approval)
+  "What a policy decided. A skip must leave this unchanged."
+  (let ((p (assq 'outcome (cdr approval))))
+    (and p (cadr p))))
+
+(define (question-call-id asked)
+  "The call a waited question belongs to. A wait carries the id of the call, not the call."
+  (and (vector? asked)
+       (>= (vector-length asked) 2)
+       (vector-ref asked 1)))
+
+(define (wait-entry? entry)
+  "Whether a recorded entry is a question that was left open."
+  (and (pair? entry) (eq? (car entry) 'wait-entry)))
+
+(define (wait-entry-call-id entry)
+  (let ((p (assq 'call-id (cdr entry))))
+    (and p (cadr p))))
+
+(define (policy-applied policy)
+  "What a policy decided to apply. A call must not be able to change it."
+  (let ((p (assq 'kind (cdr policy))))
+    (and p (cadr p))))

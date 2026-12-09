@@ -11,7 +11,7 @@
   #:use-module (ice-9 format)
   #:use-module (ice-9 threads)
   #:export (make-tool-registry
-            register-tool! tool-spec tool-registered? tool-name
+            register-tool! tool-spec tool-registered? tool-name object
             admit-tools declared-tools resolve-tool
             run-one run-batch execute-tool!
             call call-id call-name call-args call-result
@@ -43,8 +43,15 @@
         (list 'parameters (or (karg args #:parameters #f) '()))
         (list 'result (or (karg args #:result #f) 'any))
         (list 'when (karg args #:when #f))
+        (list 'timeout-ms (karg args #:timeout-ms #f))
         (list 'execute (or (karg args #:execute #f)
                            (lambda (arguments signal) (list 'ok arguments))))))
+
+;; A parameter shape, written as the contract writes it: `(object (path string) (limit
+;; integer))`. The fields are data — `path` names a parameter, it is not a variable.
+(define-syntax object
+  (syntax-rules ()
+    ((_ field ...) (list 'object '(field ...)))))
 
 (define (spec-field spec key)
   (let ((p (assq key (cdr spec))))
@@ -53,6 +60,7 @@
 (define (tool-name spec) (spec-field spec 'name))
 
 (define (tool-parameters spec) (spec-field spec 'parameters))
+(define (tool-timeout spec) (spec-field spec 'timeout-ms))
 
 ;; ---------------------------------------------------------------------------
 ;; The registry
@@ -165,8 +173,15 @@
         (list 'error-id (karg args #:error-id #f))))
 
 (define (rfield result key)
+  "A field of a call or a result.
+   Two shapes exist: a result writes its fields as lists, so `(status ok)` yields `ok`; a call
+   writes them as pairs, so `(name . ok)` yields `ok`. A reader should not have to know which,
+   and a value that is itself the empty list must not be mistaken for absent."
   (let ((p (assq key (cdr result))))
-    (and p (cadr p))))
+    (cond ((not p) #f)
+          ((not (pair? (cdr p))) (cdr p))
+          ((null? (cddr p)) (cadr p))
+          (else (cdr p)))))
 
 (define (result-ok? result) (eq? (rfield result 'status) 'ok))
 (define (result-canonical-value result) (rfield result 'canonical-value))
@@ -202,9 +217,11 @@
   (let ((r (rfield c 'result))) (and r (rfield r 'aborted) #t)))
 (define (call-timed-out? c)
   (let ((r (rfield c 'result))) (and r (rfield r 'timed-out) #t)))
-(define (call-exit-code c) (rfield c 'exit-code))
-(define (call-stdout c) (rfield c 'stdout))
-(define (call-stderr c) (rfield c 'stderr))
+;; These live on the result, not on the call: the call is the request, the result is what came
+;; back from executing it.
+(define (call-exit-code c) (rfield (as-result c) 'exit-code))
+(define (call-stdout c) (rfield (as-result c) 'stdout))
+(define (call-stderr c) (rfield (as-result c) 'stderr))
 (define (call-reason c)
   (let ((r (as-result c)))
     (or (rfield r 'reason) (rfield r 'error-id))))
@@ -256,11 +273,32 @@
               (if ok (loop (cdr rest)) name))))))))))
 
 (define (make-call name args . kw)
+  "A call is an alist: its name, its arguments, its result, whether it was skipped.
+   The fields are pairs, so a reader takes one step to the value."
   (list 'call
-        (list 'name name)
-        (list 'args args)
-        (list 'result (karg kw #:result #f))
-        (list 'skipped (karg kw #:skipped #f))))
+        (cons 'name name)
+        (cons 'args args)
+        (cons 'result (karg kw #:result #f))
+        (cons 'skipped (karg kw #:skipped #f))))
+
+(define (run-with-timeout body args signal timeout)
+  "Run BODY, or give up after TIMEOUT milliseconds.
+   Execution timeout is final: the call ends with whatever it had."
+  (if (not timeout)
+      (catch #t (lambda () (body args signal))
+                (lambda (key . rest) (make-result 'error #:error-id key)))
+      (let ((done #f) (value #f))
+        (call-with-new-thread
+         (lambda ()
+           (set! value (catch #t (lambda () (body args signal))
+                               (lambda (key . rest)
+                                 (make-result 'error #:error-id key))))
+           (set! done #t)))
+        (let loop ((waited 0))
+          (cond (done value)
+                ((>= waited timeout)
+                 (make-result 'error #:timed-out #t #:error-id 'execution-timeout))
+                (else (usleep 1000) (loop (+ waited 1))))))))
 
 (define (execute-tool! r name args signal . kw)
   "Validate, dispatch, and return the call with its result. Does not admit: admission is the
@@ -279,30 +317,25 @@
      ((not (eq? #t (validate-arguments spec args)))
       ;; A validation failure is a result, not an error thrown at the caller, and it names the
       ;; field: "the offending field named, not a value returned and tripped over later".
-      (let ((field (validate-arguments spec args)))
-        (make-call name args
-                   #:result (make-result 'error #:error-id 'invalid-arguments
-                                        #:reason (format #f "invalid argument: ~a" field)))))
+      (make-call name args
+                 #:result (make-result 'error #:error-id 'invalid-arguments
+                                       #:reason (format #f "invalid argument: ~a"
+                                                        (validate-arguments spec args)))))
      (else
-      (let ((body (spec-field spec 'execute)))
-        (let ((outcome (catch #t
-                         (lambda () (body args signal))
-                         (lambda (key . rest)
-                           (make-result 'error #:error-id key)))))
-          ;; A body may return a bare value or a result. Both are results to the caller, and a
-          ;; bare value becomes the canonical one: the declaration says what the tool returns,
-          ;; and a body that just returns it should not have to wrap it.
-          (let ((normalised (if (and (pair? outcome) (eq? (car outcome) 'result))
-                                outcome
-                                (make-result 'ok #:canonical-value outcome))))
-            (make-call name args
-                       #:result
-                       ;; "After the body started: the body runs to quiescence, then the result
-                       ;; says it was aborted."
-                       (if (signal-cancelled? signal)
-                           (make-result 'ok #:aborted #t #:reason 'cancelled
-                                        #:canonical-value (rfield normalised 'canonical-value))
-                           normalised)))))))))
+      (let* ((raw (run-with-timeout (spec-field spec 'execute) args signal
+                                    (spec-field spec 'timeout-ms)))
+             ;; A body may return a bare value or a result. Both are results to the caller.
+             (normalised (if (and (pair? raw) (eq? (car raw) 'result))
+                             raw
+                             (make-result 'ok #:canonical-value raw))))
+        (make-call name args
+                   #:result
+                   ;; "After the body started: the body runs to quiescence, then the result
+                   ;; says it was aborted."
+                   (if (signal-cancelled? signal)
+                       (make-result 'ok #:aborted #t #:reason 'cancelled
+                                    #:canonical-value (rfield normalised 'canonical-value))
+                       normalised)))))))
 
 (define (run-one r c signal . kw)
   "Run one call and return the call with its result."
