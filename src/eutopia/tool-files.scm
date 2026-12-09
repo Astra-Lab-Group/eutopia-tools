@@ -61,10 +61,13 @@
    ((not x) #f)
    ((and (pair? x) (eq? (car x) 'call))
     (let ((p (assq 'result (cdr x))))
-      (canonical-of (and p (cdr p)))))
+      (canonical-of (and p (if (and (pair? (cdr p)) (null? (cddr p)))
+                               (cadr p) (cdr p))))))
    ((and (pair? x) (eq? (car x) 'result))
+    ;; A result writes its fields as lists, so a field's value is its cadr.
     (let ((p (assq 'canonical-value (cdr x))))
-      (and p (cdr p))))
+      (and p (if (and (pair? (cdr p)) (null? (cddr p)))
+                 (cadr p) (cdr p)))))
    (else x)))
 
 (define (field-of x key)

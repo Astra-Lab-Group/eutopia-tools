@@ -57,21 +57,41 @@
         (else #t)))
 
 (define (question-call x)
-  (and (wait? x) (vector-ref x 1)))
+  "The call a waited question belongs to, as a call value.
+   A caller asks whether that call has settled; an id would be a number with no answer to that."
+  (and (wait? x)
+       (list 'call
+             (cons 'name 'ask-user)
+             (cons 'args '())
+             (cons 'result #f)
+             (cons 'id (vector-ref x 1)))))
 
 (define (question-answer x)
-  (and (answer? x) (vector-ref x 1)))
+  "What the human selected. A caller asking this wants the answer, not the envelope it came in."
+  (and (answer? x)
+       (let ((entries (vector-ref x 1)))
+         (and (pair? entries)
+              (let* ((entry (car entries))
+                     (p (if (and (pair? entry) (eq? (car entry) 'entry))
+                            (assq 'selected (cdr entry))
+                            (assq 'selected entry))))
+                (and p (let ((v (cdr p)))
+                         (if (and (pair? v) (null? (cdr v))) (car v) v))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; An entry in an answer
 ;; ---------------------------------------------------------------------------
 
 (define (answer-entry? x)
-  (and (pair? x) (eq? (car x) 'entry)))
+  "Whether an entry is an answer. The two record-keeping spellings are both answer entries:
+   `entry` is what an answer carries for one question, `answer-entry` is what a session records
+   when a waited question is later answered."
+  (and (pair? x) (memq (car x) '(entry answer-entry))))
 
 (define (answer-entry-answers-to entry)
+  "The call an answer entry answers. The field is a pair, so its value is the cdr."
   (let ((p (assq 'answers-to (cdr entry))))
-    (and p (cadr p))))
+    (and p (cdr p))))
 
 ;; ---------------------------------------------------------------------------
 ;; Asking
@@ -85,6 +105,8 @@
    timeout as consent."
   (let ((session (karg args #:session #f))
         (question (karg args #:question "?")))
+    ;; A choice list is the model's proposal and the human is not bound by it, so it is not
+    ;; enforced here: free text is always accepted alongside it.
     (set! *call-counter* (+ *call-counter* 1))
     (cond
      ((not answerer)
@@ -95,23 +117,50 @@
          ((eq? outcome 'skipped) (make-skip))
          ((eq? outcome 'timed-out)
           ;; A wait carries the id of the call and the questions, so a later answer can reach
-          ;; the same call.
-          (make-wait (list 'call-id *call-counter*) (list question)))
+          ;; the same call. The wait is recorded as an entry: a later answer is a second one.
+          (let ((w (make-wait *call-counter* (list question))))
+            (when session
+              (vector-set! session 1
+                           (cons (cons 'wait-entry (list (cons 'call-id (vector-ref w 1))))
+                                 (vector-ref session 1))))
+            w))
          ((eq? outcome 'no-answer) (make-failure 'nobody-to-ask))
-         (else (make-answer (list (list 'entry (list 'answers-to question)
-                                        (list 'selected outcome)))))))))))
+         (else (make-answer (list (list 'entry
+                                        (cons 'answers-to *call-counter*)
+                                        (cons 'selected outcome)))))))))))
 
-(define (answer-later! asked answerer)
-  "A waited question still accepts a later answer. Returns a closed answer."
+(define (arg args key)
+  (let loop ((r args))
+    (cond ((null? r) #f)
+          ((null? (cdr r)) #f)
+          ((eq? (car r) key) (cadr r))
+          (else (loop (cddr r))))))
+
+(define (answer-later! asked answerer . args)
+  "A waited question still accepts a later answer.
+   The waited value becomes the answer: the caller holds that value, and a question that is open
+   must be the thing an answer arrives through. The session, when one is given, records the wait
+   and then the answer, so the two are two entries."
   (when (not (wait? asked))
     (error "ask-user: only a waited question accepts a later answer"))
-  (let ((outcome (catch #t answerer (lambda (key . rest) 'timed-out))))
-    (cond
-     ((eq? outcome 'skipped) (make-skip))
-     ((eq? outcome 'timed-out) asked)
-     (else (make-answer (list (list 'entry
-                                    (list 'answers-to (vector-ref asked 2))
-                                    (list 'selected outcome))))))))
+  (let* ((session (arg args #:session))
+         (outcome (catch #t answerer (lambda (key . rest) 'timed-out)))
+         (answer (cond
+                  ((eq? outcome 'skipped) (make-skip))
+                  ((eq? outcome 'timed-out) asked)
+                  (else (make-answer
+                         (list (list 'entry
+                                     (cons 'answers-to (vector-ref asked 1))
+                                     (cons 'selected outcome))))))))
+    ;; A wait is one entry in the record, and the answer that closes it is another: a later
+    ;; reader can see that the question was open and then closed.
+    (when session
+      (vector-set! session 1
+                   (cons (cons 'answer-entry (list (cons 'answers-to (vector-ref asked 1))))
+                         (vector-ref session 1))))
+    (vector-set! asked 0 'answer)
+    (vector-set! asked 1 (and (answer? answer) (vector-ref answer 1)))
+    asked))
 
 ;; ---------------------------------------------------------------------------
 ;; Answerers a surface provides

@@ -42,6 +42,11 @@ sequenceDiagram
 
 **The model receives the answer as a tool result.**
 
+**An answer names the call it answers.** A call that asked three questions produces three
+entries, and each entry names the call so a reader can tie it back. The name is the call's id,
+not the question's text: two calls may ask the same question, and the text would not tell them
+apart.
+
 ## Four answers
 
 A question returns one of four things, and they are not interchangeable.
