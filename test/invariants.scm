@@ -22,7 +22,8 @@
              (eutopia tool-terminal)
              (eutopia tool-search)
              (eutopia tool-web)
-             (eutopia tool-skills))
+             (eutopia tool-skills)
+             (eutopia tool-subagent))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Harness

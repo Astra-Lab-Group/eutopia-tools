@@ -25,7 +25,8 @@
             test-file-append! entry-canonical-value entry-content
             loop-asks-again? approval-outcome question-call-id
             wait-entry? wait-entry-call-id policy-applied
-            make-test-workspace fresh-skill-registry))
+            make-test-workspace fresh-skill-registry
+            agent-name agent-role agent-has-identity-of-own? tool-registered-in?))
 
 ;; ---------------------------------------------------------------------------
 ;; The cancellation signal
@@ -53,8 +54,14 @@
 ;; ---------------------------------------------------------------------------
 
 (define (make-test-agent . args)
-  (let ((name (if (pair? args) (car args) 'test-agent)))
-    (list 'agent (list 'name name) (list 'role 'executor))))
+  "An agent with a name and a role. Keywords override the defaults; a bare symbol is the name."
+  (let loop ((rest args) (name 'test-agent) (role 'executor))
+    (cond
+     ((null? rest) (list 'agent (cons 'name name) (cons 'role role) (cons 'own-identity #f)))
+     ((eq? (car rest) #:name) (loop (cddr rest) (cadr rest) role))
+     ((eq? (car rest) #:role) (loop (cddr rest) name (cadr rest)))
+     ((symbol? (car rest)) (loop (cdr rest) (car rest) role))
+     (else (loop (cdr rest) name role)))))
 
 (define (make-test-model-selection . args)
   (list 'model-selection (list 'model "test-model")))
@@ -225,3 +232,26 @@
   "A skill registry with no providers. Its own fixture rather than `fresh-registry`: a tool
    registry admits tools, and a skill catalogue is a different question."
   (make-skill-registry))
+
+(define (agent-fields agent)
+  "An agent's fields. A subagent is read through its parent: it has no identity of its own."
+  (cond
+   ((and (pair? agent) (eq? (car agent) 'agent)) (cdr agent))
+   ((and (vector? agent) (eq? (vector-ref agent 0) 'subagent))
+    (let ((parent (vector-ref agent 3)))
+      (if parent (cdr parent) '())))
+   (else '())))
+
+(define (agent-name agent)
+  (let ((p (assq 'name (agent-fields agent)))) (and p (cdr p))))
+
+(define (agent-role agent)
+  (let ((p (assq 'role (agent-fields agent)))) (and p (cdr p))))
+
+(define (agent-has-identity-of-own? agent)
+  "Whether an agent declared an identity of its own. A child does not."
+  (let ((p (assq 'own-identity (agent-fields agent)))) (and p (cdr p))))
+
+(define (tool-registered-in? registry name)
+  (let ((entries (vector-ref registry 1)))
+    (and (find (lambda (e) (and (pair? e) (eq? (cadr e) name))) entries) #t)))
