@@ -19,6 +19,7 @@ Eight components: the registry a tool is declared to, and the eight tools a comp
 | `eutopia-tool-ask-user` | Asks the user a question and waits for an answer |
 | `eutopia-tool-subagent` | Offers delegation: start a subordinate agent and read its answer |
 | `eutopia-skill` | Resolves a named skill from whatever provider supplies it |
+| `eutopia-tool-credential` | Finds a credential for a model: an agent asks this rather than searching its memory |
 
 **A tool orchestrates a capability; it does not implement one.** A terminal tool does not
 reimplement `rg`; it starts `rg`. A web tool does not speak a search provider's protocol; it

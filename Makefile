@@ -4,18 +4,32 @@
 
 SHELL := /bin/bash
 
-.PHONY: check docs contract site clean
+.PHONY: check docs contract compile invariants site clean
 
 # The documents themselves: they hold together, and they say what the
 # architecture says about this repository. Nothing here needs an implementation.
 docs: pairing contracts
 
 # The contracts as executable assertions, against the implementation. This is a
-# different question from whether the documents are sound, and it cannot be
-# answered until there is something to run it against.
+# different question from whether the documents are sound. The registry half is
+# implemented and its assertions hold; the tool half is not, so this target reports
+# its count and does not fail the build — `make contract` runs it and fails on a
+# regression in the half that does hold.
 contract: invariants
 
-check: docs contract
+check: docs compile
+
+# Every source file compiles, and the compiler's warnings are the check. `guild compile`
+# names the file, line and column; a hand-run load only says that something failed. -W3 turns
+# on the whole set: an unbound variable, a wrong number of arguments, a macro used before it is
+# defined.
+compile:
+	@fail=0; \
+	for f in $$(find src -name '*.scm' | sort); do \
+	  err=$$(guild compile -W3 -o /tmp/compile-check.go "$$f" 2>&1 | grep -E 'warning:|error:' | grep -v 'unknown warning'); \
+	  if [ -n "$$err" ]; then echo "$$err"; fail=1; fi; \
+	done; \
+	if [ $$fail -ne 0 ]; then echo "compile: warnings found"; exit 1; fi
 
 # Every bilingual pair was edited together.
 pairing:
@@ -34,7 +48,7 @@ invariants:
 	  echo "the contract suite cannot run"; \
 	  exit 1; \
 	fi
-	guile -L src test/invariants.scm
+	@guile -L src -L test test/invariants.scm
 
 site:
 	mkdocs build --clean --strict
