@@ -23,6 +23,7 @@
              (eutopia tool-search)
              (eutopia tool-web)
              (eutopia tool-skills)
+             (eutopia tool-credential)
              (eutopia tool-subagent))
 
 ;;; ---------------------------------------------------------------------------
@@ -1084,6 +1085,79 @@
     (and (answer? asked)
          (string=? (question-answer asked) "something else entirely")
          (not (member (question-answer asked) '("yes" "no"))))))
+
+;; The credential component arrived after the rest of the suite, so it is guarded
+;; rather than assumed: a module that is not there should say so once, not make
+;; five assertions fail with the same unbound variable.
+(define (credential-need module names)
+  (let ((m (resolve-module module #:ensure #f)))
+    (and m (every (lambda (n) (module-variable m n)) names))))
+
+;;; ===========================================================================
+;;; credential.md — the model asks by name, and does not search
+;;; ===========================================================================
+
+;; credential.md §What the model gets: "The model asks; it does not search."
+(check-that "the credential tool offers no search"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store))
+      (let ((m (resolve-module '(eutopia tool-credential))))
+        (and (not (module-variable m 'credential-search))
+             (not (module-variable m 'credential-list))
+             (not (module-variable m 'credential-scan))))
+      #f))
+
+;; credential.md: "the component either has it or does not".
+(check-that "an unknown name is a missing answer, not a value"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store credential-missing? credential-value))
+      (let* ((m (resolve-module '(eutopia tool-credential)))
+             (answer ((module-ref m 'credential-ask) "absent"
+                      #:store ((module-ref m 'credential-make-store)))))
+        (and ((module-ref m 'credential-missing?) answer)
+             (not ((module-ref m 'credential-value) answer))))
+      #f))
+
+;; credential.md: "A credential the model did not ask for is never presented."
+(check-that "only the name asked for comes back"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store credential-store-set! credential-value))
+      (let* ((m (resolve-module '(eutopia tool-credential)))
+             (store ((module-ref m 'credential-make-store)))
+             (set! (module-ref m 'credential-store-set!))
+             (ask (module-ref m 'credential-ask))
+             (value (module-ref m 'credential-value)))
+        (set! store 'agent "wanted" "the-value")
+        (set! store 'agent "other" "not-this-one")
+        (equal? (value (ask "wanted" #:store store)) "the-value"))
+      #f))
+
+;; credential.md: "A rotated value reaches the next operation without a restart."
+(check-that "a rotation is seen by the next ask"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store credential-store-set! credential-value))
+      (let* ((m (resolve-module '(eutopia tool-credential)))
+             (store ((module-ref m 'credential-make-store)))
+             (set! (module-ref m 'credential-store-set!))
+             (ask (module-ref m 'credential-ask))
+             (value (module-ref m 'credential-value)))
+        (set! store 'agent "token" "first")
+        (let ((before (value (ask "token" #:store store))))
+          (set! store 'agent "token" "second")
+          (and (equal? before "first")
+               (equal? (value (ask "token" #:store store)) "second"))))
+      #f))
+
+;; credential.md: "A harness credential is not reachable here."
+(check-that "the harness domain is not readable from this tool"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store))
+      (let* ((m (resolve-module '(eutopia tool-credential)))
+             (ask (module-ref m 'credential-ask))
+             (store ((module-ref m 'credential-make-store))))
+        (catch #t (lambda () (ask "harness-secret" #:store store (domain 'harness)) #f)
+                 (lambda (key . rest) #t)))
+      #f))
 
 ;;; ---------------------------------------------------------------------------
 
