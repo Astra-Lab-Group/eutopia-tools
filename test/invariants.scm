@@ -90,6 +90,41 @@
       (lambda _ #t))))
 
 ;;; ---------------------------------------------------------------------------
+;;; Invariant 1b — The visible set and the callable set are the same set.
+;;;
+;;; tools.md §Invocation: "The visible set and the callable set are the same
+;;; set." A name that was never registered resolves to nothing, so it is refused
+;;; at the registry rather than dispatched to an executor.
+;;; ---------------------------------------------------------------------------
+
+(check-that "a tool that is not visible is refused rather than run"
+  (let* ((r (fresh-registry))
+         (signal (make-test-signal))
+         (c (execute-tool! r 'not-registered '() signal)))
+    ;; A refusal is a returned value and is not a failure: no executor ran.
+    (and (call-refused? c) (not (call-failed? c)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 1c — A refusal and a failure are different results.
+;;;
+;;; An unknown name (refused) and a body that raised both arrive as results, and
+;;; a caller can tell them apart: one never reached an executor, the other did.
+;;; ---------------------------------------------------------------------------
+
+(check-that "a refusal is distinguishable from a tool that ran and failed"
+  (let* ((r (fresh-registry))
+         (signal (make-test-signal)))
+    (register-tool! r 'boom
+      (tool-spec 'boom #:execute (lambda (call signal) (error "the body raised"))))
+    (let ((refused (execute-tool! r 'absent '() signal))
+          (failed (execute-tool! r 'boom '() signal)))
+      (and (call-refused? refused)
+           (not (call-failed? refused))
+           (call-failed? failed)
+           (not (call-refused? failed))
+           (string=? (call-error-id refused) "unknown-tool")))))
+
+;;; ---------------------------------------------------------------------------
 ;;; Invariant 2 — Registration returns its own withdrawal.
 ;;;
 ;;; registry.md §A tool is a declaration: "Registration happens when a component

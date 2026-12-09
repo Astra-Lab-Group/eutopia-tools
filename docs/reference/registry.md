@@ -14,6 +14,11 @@ decide whether a call is permitted, which is in
 
 ## A tool is a declaration
 
+**A tool orchestrates a capability; it does not implement one.** A terminal tool does not
+reimplement `rg`; it starts `rg`. A file-search tool does not walk the tree itself; it calls a
+syscall or a dedicated binary. A tool's reliability is therefore a property of what it calls,
+not of the harness's complexity.
+
 **A tool is a name, a schema, and a reference to something that executes.**
 
 ```scheme
@@ -198,3 +203,18 @@ anything.
 | A non-zero exit is output | Finding nothing is not reported as a failure |
 | A refusal is distinguishable from a failure | Callers branch on the difference |
 | Truncation is stated | A model never reasons from a part believing it is the whole |
+| A refusal is a returned value | The loop continues past a call that never ran |
+
+## Skills
+
+A skill is a description of a reusable procedure. A skill is not code and is not executed; it
+is loaded into the prompt.
+
+| Item | Rule |
+|:--|:--|
+| Source | A directory on the filesystem |
+| Loading | On demand, at the model's request or by prompt injection |
+| Lifetime | The current session |
+
+**A skill does not change the tool set.** It changes what the model knows, not what the model
+can do.
