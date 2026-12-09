@@ -1,0 +1,172 @@
+;;; Fixtures for the tool-surface suite.
+;;;
+;;; These are test scaffolding, not part of any component's contract. They live here rather
+;;; than in the modules under test because a component that exported `make-test-signal` would
+;;; be shipping test code as API: the next caller would find it, depend on it, and the module
+;;; would grow a second reason to change.
+;;;
+;;; A fixture is deliberately thin. It builds the smallest object the contract talks about, so
+;;; that a test which passes says something about the component rather than about the fixture.
+
+(define-module (eutopia test-helpers)
+  #:use-module (srfi srfi-1)
+  #:use-module (ice-9 format)
+  #:use-module (ice-9 threads)
+  #:export (make-test-signal
+            make-test-session session-entries
+            make-test-agent make-test-model-selection
+            make-test-policy make-test-approval
+            make-test-gate gate-arrive! gate-wait!
+            make-test-provider
+            make-test-file make-test-file-of-lines test-file-content
+            test-file-append! entry-canonical-value entry-content
+            loop-asks-again? object))
+
+;; ---------------------------------------------------------------------------
+;; The cancellation signal
+;; ---------------------------------------------------------------------------
+
+;; A signal is what a tool body consults to learn it was cancelled. The contract says a call is
+;; cancelled before dispatch, or after its body started (and then runs to quiescence). The
+;; fixture is a box with a flag, and `cancel-signal!` is the component's operation that raises it.
+(define (make-test-signal)
+  (vector 'test-signal #f))
+
+;; ---------------------------------------------------------------------------
+;; A session
+;; ---------------------------------------------------------------------------
+
+(define (make-test-session)
+  (vector 'test-session '() #f))
+
+(define (session-entries session)
+  "The entries recorded, oldest first."
+  (reverse (vector-ref session 1)))
+
+;; ---------------------------------------------------------------------------
+;; An agent and the model selection it runs under
+;; ---------------------------------------------------------------------------
+
+(define (make-test-agent . args)
+  (let ((name (if (pair? args) (car args) 'test-agent)))
+    (list 'agent (list 'name name) (list 'role 'executor))))
+
+(define (make-test-model-selection . args)
+  (list 'model-selection (list 'model "test-model")))
+
+;; ---------------------------------------------------------------------------
+;; Policy and approval
+;; ---------------------------------------------------------------------------
+
+(define (make-test-policy . args)
+  (let ((kind (if (pair? args) (car args) 'workspace-write)))
+    (list 'policy (list 'kind kind))))
+
+(define (make-test-approval . args)
+  (let ((outcome (if (pair? args) (car args) 'allowed-once)))
+    (list 'approval (list 'outcome outcome))))
+
+;; ---------------------------------------------------------------------------
+;; A gate, for the parallel-call assertions
+;; ---------------------------------------------------------------------------
+
+;; Two independent calls must start before either finishes. A gate is how a test holds one call
+;; at a point until another has arrived: `gate-arrive!` records the arrival and `gate-wait!`
+;; blocks until every expected arrival is in.
+(define (make-test-gate expected)
+  (let ((state (vector 'test-gate expected '() (make-condition-variable) (make-mutex))))
+    state))
+
+(define (gate-arrive! gate who)
+  (let ((mutex (vector-ref gate 4)))
+    (with-mutex mutex
+      (vector-set! gate 2 (cons who (vector-ref gate 2)))
+      (signal-condition-variable (vector-ref gate 3))))
+  #t)
+
+(define (gate-wait! gate who)
+  (let ((mutex (vector-ref gate 4))
+        (cv (vector-ref gate 3))
+        (expected (vector-ref gate 1)))
+    (with-mutex mutex
+      (let loop ((waited 0))
+        (if (>= (length (vector-ref gate 2)) expected)
+            #t
+            (begin
+              (wait-condition-variable cv mutex)
+              (loop (+ waited 1))))))))
+
+;; ---------------------------------------------------------------------------
+;; A provider
+;; ---------------------------------------------------------------------------
+
+(define (make-test-provider . args)
+  "A provider with a name and an authenticate procedure, as the credential contract describes."
+  (let loop ((rest args) (name 'test-provider) (authenticate #f) (search #f))
+    (cond
+     ((null? rest)
+      (list 'provider (list 'name name)
+            (list 'authenticate authenticate)
+            (list 'search search)))
+     ((eq? (car rest) #:authenticate) (loop (cddr rest) name (cadr rest) search))
+     ((eq? (car rest) #:search) (loop (cddr rest) name authenticate (cadr rest)))
+     ((eq? (car rest) #:name) (loop (cddr rest) (cadr rest) authenticate search))
+     (else (loop (cdr rest) name authenticate search)))))
+
+;; ---------------------------------------------------------------------------
+;; Files
+;; ---------------------------------------------------------------------------
+
+(define (make-test-file)
+  "A fresh empty file, and its path."
+  (let ((path (string-append "/tmp/eutopia-tools-test-"
+                             (number->string (get-internal-real-time))
+                             "-" (number->string (random 1000000)))))
+    (call-with-output-file path (lambda (port) #t))
+    path))
+
+(define (make-test-file-of-lines n)
+  "A file with N lines, line i reading `line-i`. The content is what the read assertions count."
+  (let ((path (make-test-file)))
+    (call-with-output-file path
+      (lambda (port)
+        (let loop ((i 1))
+          (when (<= i n)
+            (format port "line-~a~%" i)
+            (loop (+ i 1))))))
+    path))
+
+(define (test-file-content path)
+  (call-with-input-file path
+    (lambda (port) (let loop ((acc '()) (line (read-line port)))
+                     (if (eof-object? line)
+                         (string-concatenate (reverse acc))
+                         (loop (cons line acc) (read-line port)))))))
+
+(define (test-file-append! path text)
+  "Append TEXT to PATH, creating it when it does not exist."
+  (let ((port (open-file path "a")))
+    (display text port)
+    (close-port port)
+    #t))
+
+(define (entry-canonical-value entry)
+  (let ((p (assq 'canonical-value entry)))
+    (and p (cdr p))))
+
+(define (entry-content entry)
+  (let ((p (assq 'content entry)))
+    (and p (cdr p))))
+
+(define (loop-asks-again? session)
+  "Whether the loop would ask the model again after this step. A result that concludes the turn
+   sets the session's last step to committed; anything else leaves the loop asking."
+  (let ((entries (vector-ref session 1)))
+    (and (pair? entries)
+         (not (assq 'concluded (car entries))))))
+
+;; A parameter shape: each field is (name type), written bare as the contract writes it. The
+;; fields are data — `path` names a parameter, it is not a variable — so the form quotes them.
+(define-syntax object
+  (syntax-rules ()
+    ((_ field ...) (list 'object '(field ...)))))

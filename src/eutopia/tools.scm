@@ -1,0 +1,361 @@
+;;; eutopia-tools — the registry a tool is declared to.
+;;;
+;;; Written from docs/reference/registry.md.
+;;;
+;;; "The registry holds declarations; it does not hold implementations." An executor registers a
+;;; declaration; the registry validates a call against it, admits it against the step's
+;;; conditions, and dispatches. It is a switchboard: it validates, it routes, it returns.
+
+(define-module (eutopia tools)
+  #:use-module (srfi srfi-1)
+  #:use-module (ice-9 format)
+  #:use-module (ice-9 threads)
+  #:export (make-tool-registry
+            register-tool! tool-spec tool-registered? tool-name
+            admit-tools declared-tools resolve-tool
+            run-one run-batch execute-tool!
+            call call-id call-name call-args call-result
+            call-settled? call-succeeded? call-failed? call-skipped? call-aborted?
+            call-timed-out? call-exit-code call-stdout call-stderr call-reason call-error-id
+            make-result result-ok? result-canonical-value result-content
+            has-canonical-value? has-content-blocks?
+            result-concludes-turn?
+            cancel-signal! signal-cancelled?
+            ;; argument validation
+            validate-arguments tool-parameters))
+
+(define (karg args key default)
+  (let loop ((rest args))
+    (cond ((null? rest) default)
+          ((eq? (car rest) key) (and (pair? (cdr rest)) (cadr rest)))
+          (else (loop (cdr rest))))))
+
+;; ---------------------------------------------------------------------------
+;; The declaration
+;; ---------------------------------------------------------------------------
+
+;; A tool is a name, a description, a parameter shape, a result shape, and a procedure. The
+;; declaration is what the registry holds; the procedure is what it dispatches to.
+(define (tool-spec name . args)
+  (list 'tool-spec
+        (list 'name name)
+        (list 'description (or (karg args #:description #f) ""))
+        (list 'parameters (or (karg args #:parameters #f) '()))
+        (list 'result (or (karg args #:result #f) 'any))
+        (list 'when (karg args #:when #f))
+        (list 'execute (or (karg args #:execute #f)
+                           (lambda (arguments signal) (list 'ok arguments))))))
+
+(define (spec-field spec key)
+  (let ((p (assq key (cdr spec))))
+    (and p (cadr p))))
+
+(define (tool-name spec) (spec-field spec 'name))
+
+(define (tool-parameters spec) (spec-field spec 'parameters))
+
+;; ---------------------------------------------------------------------------
+;; The registry
+;; ---------------------------------------------------------------------------
+
+(define (make-tool-registry)
+  (vector 'tool-registry '() 0))
+
+(define (registry-entries r) (vector-ref r 1))
+
+;; An entry is (id name . spec): the id is what a withdrawal matches on, the name is what a
+;; lookup matches on, and the spec is the declaration itself.
+(define (entry-id e) (car e))
+(define (entry-name e) (cadr e))
+(define (entry-spec e) (cddr e))
+
+(define (register-tool! r name spec)
+  "Register SPEC under NAME and return the procedure that withdraws it.
+   \"A second registration under the same name is an error, not an override.\" A duplicate is a
+   second component claiming the same capability, and silently keeping one of them makes which
+   one wins a matter of load order."
+  (when (find (lambda (e) (eq? (entry-name e) name)) (registry-entries r))
+    (error "tools: a tool named" name "is already registered"))
+  (let ((id (vector-ref r 2)))
+    (vector-set! r 2 (+ id 1))
+    (vector-set! r 1 (cons (cons id (cons name spec)) (registry-entries r)))
+    (lambda ()
+      (vector-set! r 1 (remove (lambda (e) (= (entry-id e) id)) (registry-entries r)))
+      #t)))
+
+(define (tool-registered? r name)
+  (and (find (lambda (e) (eq? (entry-name e) name)) (registry-entries r)) #t))
+
+(define (lookup-tool r name)
+  "The declaration registered under NAME, or #f."
+  (let ((hit (find (lambda (e) (eq? (entry-name e) name)) (registry-entries r))))
+    (and hit (entry-spec hit))))
+
+;; ---------------------------------------------------------------------------
+;; Which tools this step admits
+;; ---------------------------------------------------------------------------
+
+(define *admitting* #f)
+
+(define (admit-tools r agent selection signal)
+  "The tools whose condition holds for this agent, selection and signal.
+   \"A condition that registers during admission is an error\" and \"a condition that runs a
+   tool during admission is an error\": admission answers a question about the set, and a
+   condition that changes the set or executes cannot answer it."
+  (when *admitting*
+    (error "tools: admission is already in progress"))
+  (set! *admitting* #t)
+  (let ((outcome
+         (catch #t
+           (lambda ()
+             (let ((admitted
+                    (filter
+                     (lambda (entry)
+                       (let ((condition (spec-field (entry-spec entry) 'when)))
+                         (if condition
+                             (let* ((before (length (registry-entries r)))
+                                    (reply (condition agent selection signal)))
+                               (when (not (= before (length (registry-entries r))))
+                                 (error "tools: a condition registered a tool during admission"))
+                               (and reply #t))
+                             #t)))
+                     (registry-entries r))))
+               (list 'step (cons 'tools (map entry-spec admitted)))))
+           (lambda (key . args) (cons 'raised (cons key args))))))
+    ;; Cleared on every path: a flag left set makes the next admission fail for a reason that is
+    ;; no longer true.
+    (set! *admitting* #f)
+    (if (and (pair? outcome) (eq? (car outcome) 'raised))
+        (apply throw (cadr outcome) (cddr outcome))
+        outcome)))
+
+(define (declared-tools step)
+  "The declarations this step admits."
+  (cdr (assq 'tools (cdr step))))
+
+(define (resolve-tool step name)
+  "The declaration for NAME if this step admits it, or #f. The declared set and the resolvable
+   set are the same set, so this is a lookup in the one list."
+  (find (lambda (spec) (eq? (spec-field spec 'name) name)) (declared-tools step)))
+
+;; ---------------------------------------------------------------------------
+;; The call
+;; ---------------------------------------------------------------------------
+
+(define (call name args)
+  (list 'call (list 'name name) (list 'args args)))
+
+(define (call-name c) (cadr (assq 'name (cdr c))))
+(define (call-args c) (cadr (assq 'args (cdr c))))
+
+;; A result carries two projections. The canonical value is what a caller needs; the content
+;; blocks are what enters the record. Only one of them is recorded.
+(define (make-result status . args)
+  (list 'result
+        (list 'status status)
+        (list 'canonical-value (karg args #:canonical-value #f))
+        (list 'content (or (karg args #:content #f) '()))
+        (list 'concludes-turn (or (karg args #:concludes-turn #f) #f))
+        (list 'aborted (or (karg args #:aborted #f) #f))
+        (list 'reason (karg args #:reason #f))
+        (list 'exit-code (karg args #:exit-code #f))
+        (list 'stdout (karg args #:stdout #f))
+        (list 'stderr (karg args #:stderr #f))
+        (list 'timed-out (or (karg args #:timed-out #f) #f))
+        (list 'error-id (karg args #:error-id #f))))
+
+(define (rfield result key)
+  (let ((p (assq key (cdr result))))
+    (and p (cadr p))))
+
+(define (result-ok? result) (eq? (rfield result 'status) 'ok))
+(define (result-canonical-value result) (rfield result 'canonical-value))
+(define (result-content result) (rfield result 'content))
+;; These take a call, like every other call-* accessor: the caller holds a call, and reaching
+;; for its result to ask a question about it is one step too many.
+(define (as-result x)
+  (cond ((not x) #f)
+        ((eq? (car x) 'result) x)
+        ((eq? (car x) 'call) (rfield x 'result))
+        (else x)))
+
+(define (has-canonical-value? x) (and (rfield (as-result x) 'canonical-value) #t))
+(define (has-content-blocks? x) (and (list? (rfield (as-result x) 'content)) #t))
+(define (result-concludes-turn? x) (and (rfield (as-result x) 'concludes-turn) #t))
+
+;;; A call's own accessors answer about a call's outcome, whether or not a result was produced.
+(define (call-result c) (rfield c 'result))
+(define (call-settled? c) (and (rfield c 'result) #t))
+(define (call-succeeded? c)
+  (let ((r (rfield c 'result))) (and r (result-ok? r) #t)))
+(define (call-failed? c)
+  "Whether the tool ran and failed. A validation refusal never ran, so it is not a failure:
+   \"a refusal and a failure are different results\"."
+  (let ((r (as-result c)))
+    (and r
+         (not (result-ok? r))
+         ;; invalid-arguments means the executor was never reached.
+         (not (eq? (rfield r 'error-id) 'invalid-arguments))
+         #t)))
+(define (call-skipped? c) (and (rfield c 'skipped) #t))
+(define (call-aborted? c)
+  (let ((r (rfield c 'result))) (and r (rfield r 'aborted) #t)))
+(define (call-timed-out? c)
+  (let ((r (rfield c 'result))) (and r (rfield r 'timed-out) #t)))
+(define (call-exit-code c) (rfield c 'exit-code))
+(define (call-stdout c) (rfield c 'stdout))
+(define (call-stderr c) (rfield c 'stderr))
+(define (call-reason c)
+  (let ((r (as-result c)))
+    (or (rfield r 'reason) (rfield r 'error-id))))
+(define (call-error-id c) (rfield c 'error-id))
+(define (call-id c) (rfield c 'id))
+
+;; ---------------------------------------------------------------------------
+;; The signal
+;; ---------------------------------------------------------------------------
+
+(define (cancel-signal! signal)
+  (when (vector? signal) (vector-set! signal 1 #t))
+  #t)
+
+(define (signal-cancelled? signal)
+  (and (vector? signal) (vector-ref signal 1)))
+
+;; ---------------------------------------------------------------------------
+;; Executing
+;; ---------------------------------------------------------------------------
+
+(define (validate-arguments spec args)
+  "A call with invalid arguments never reaches the executor. Returns #t, or the name of the first
+   field that does not fit the declaration."
+  (let ((params (spec-field spec 'parameters)))
+    (cond
+     ((not params) #t)
+     ((eq? params '()) #t)
+     (else
+      (let* ((fields (if (and (pair? params) (eq? (car params) 'object))
+                         (cadr params)
+                         params))
+             (allowed (map car fields)))
+        (let loop ((rest args))
+          (cond
+           ((null? rest) #t)
+           ((not (memq (caar rest) allowed)) (car (car rest)))
+           (else
+            (let* ((name (caar rest))
+                   (value (cdar rest))
+                   (declared (let ((f (assq name fields))) (and f (cadr f))))
+                   (ok (cond
+                        ((not declared) #t)
+                        ((eq? declared 'string) (string? value))
+                        ((eq? declared 'integer) (integer? value))
+                        ((eq? declared 'list) (list? value))
+                        ((eq? declared 'boolean) (boolean? value))
+                        (else #t))))
+              (if ok (loop (cdr rest)) name))))))))))
+
+(define (make-call name args . kw)
+  (list 'call
+        (list 'name name)
+        (list 'args args)
+        (list 'result (karg kw #:result #f))
+        (list 'skipped (karg kw #:skipped #f))))
+
+(define (execute-tool! r name args signal . kw)
+  "Validate, dispatch, and return the call with its result. Does not admit: admission is the
+   step's question, asked once for the batch."
+  (when *admitting*
+    (error "tools: a condition ran a tool during admission"))
+  (let ((spec (lookup-tool r name)))
+    (cond
+     ((not spec)
+      (make-call name args #:result (make-result 'error #:error-id 'unknown-tool)))
+     ((signal-cancelled? signal)
+      ;; Cancelled before dispatch: never runs, and it is skipped rather than failed — nothing
+      ;; went wrong with the tool.
+      (make-call name args #:skipped #t
+                 #:result (make-result 'ok #:aborted #t #:reason 'cancelled)))
+     ((not (eq? #t (validate-arguments spec args)))
+      ;; A validation failure is a result, not an error thrown at the caller, and it names the
+      ;; field: "the offending field named, not a value returned and tripped over later".
+      (let ((field (validate-arguments spec args)))
+        (make-call name args
+                   #:result (make-result 'error #:error-id 'invalid-arguments
+                                        #:reason (format #f "invalid argument: ~a" field)))))
+     (else
+      (let ((body (spec-field spec 'execute)))
+        (let ((outcome (catch #t
+                         (lambda () (body args signal))
+                         (lambda (key . rest)
+                           (make-result 'error #:error-id key)))))
+          ;; A body may return a bare value or a result. Both are results to the caller, and a
+          ;; bare value becomes the canonical one: the declaration says what the tool returns,
+          ;; and a body that just returns it should not have to wrap it.
+          (let ((normalised (if (and (pair? outcome) (eq? (car outcome) 'result))
+                                outcome
+                                (make-result 'ok #:canonical-value outcome))))
+            (make-call name args
+                       #:result
+                       ;; "After the body started: the body runs to quiescence, then the result
+                       ;; says it was aborted."
+                       (if (signal-cancelled? signal)
+                           (make-result 'ok #:aborted #t #:reason 'cancelled
+                                        #:canonical-value (rfield normalised 'canonical-value))
+                           normalised)))))))))
+
+(define (run-one r c signal . kw)
+  "Run one call and return the call with its result."
+  (let ((session (karg kw #:session #f)))
+    (let ((executed (execute-tool! r (call-name c) (call-args c) signal)))
+      (when session
+        ;; Only the content blocks are recorded; the canonical value is not. Whether the turn
+        ;; concluded is recorded too, because the loop's next move depends on it.
+        (let ((result (call-result executed)))
+          (vector-set! session 1
+                       (cons (list (cons 'content (rfield result 'content))
+                                   (cons 'canonical-value #f)
+                                   (if (rfield result 'concludes-turn)
+                                       (cons 'concluded #t)
+                                       (cons 'concluded #f)))
+                             (vector-ref session 1)))))
+      executed)))
+
+(define (call-path c)
+  "The path a call writes, when it names one."
+  (let ((p (assq 'path (call-args c))))
+    (and p (cdr p))))
+
+(define (run-batch r calls signal . kw)
+  "Run several calls in one step.
+   Two independent calls start before either finishes; two writes to one file are ordered, not
+   interleaved. Each call settles separately, and the answer is in the order the calls were
+   given."
+  (let* ((session (karg kw #:session #f))
+         (n (length calls))
+         (slots (make-vector n #f))
+         ;; A call that writes a path shares a lane with every call writing that same path; a
+         ;; call that names none gets a lane of its own.
+         (lanes (let loop ((cs calls) (i 0) (acc '()))
+                  (cond
+                   ((null? cs) (reverse acc))
+                   (else
+                    (let* ((c (car cs))
+                           (p (call-path c))
+                           (key (if p p (list 'solo i))))
+                      (loop (cdr cs) (+ i 1) (cons (cons key i) acc)))))))
+         (lane-keys (delete-duplicates (map car lanes))))
+    (let ((threads
+           (map (lambda (key)
+                  (let ((indices (map cdr (filter (lambda (x) (equal? (car x) key)) lanes))))
+                    (call-with-new-thread
+                     (lambda ()
+                       ;; Within a lane, in the order the caller gave.
+                       (for-each (lambda (i)
+                                   (vector-set! slots i
+                                                (run-one r (list-ref calls i) signal
+                                                         #:session session)))
+                                 (sort indices <))))))
+                lane-keys)))
+      (for-each (lambda (th) (join-thread th)) threads))
+    (map (lambda (i) (vector-ref slots i)) (iota n))))
