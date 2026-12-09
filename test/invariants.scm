@@ -11,7 +11,8 @@
 ;;; Exits non-zero if any assertion fails.
 
 (use-modules (srfi srfi-1)
-             (ice-9 format))
+             (ice-9 format)
+             (eutopia test-helpers))
 
 ;;; The modules under test. An implementation provides them.
 (use-modules (eutopia tools)
@@ -45,6 +46,18 @@
 
 (define (fresh-registry)
   (make-tool-registry))
+
+;;; `always` is a tool that answers its arguments, with no condition. Several assertions use it
+;;; as the smallest possible tool, so it is registered here rather than in each one: the
+;;; registry itself has no default tools, and a fixture that implied one would be asserting
+;;; something the contract never states.
+(define (fresh-registry-with-always)
+  (let ((r (make-tool-registry)))
+    (register-tool! r 'always
+      (tool-spec 'always #:execute (lambda (args signal) (make-result 'ok
+                                                                    #:canonical-value args
+                                                                    #:content (list "ok")))))
+    r))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 1 — A name is unique.
@@ -272,7 +285,7 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a result carries a canonical value and content blocks"
-  (let* ((r (fresh-registry))
+  (let* ((r (fresh-registry-with-always))
          (result (run-one r (call 'always '()) (make-test-signal))))
     (and (has-canonical-value? result)
          (has-content-blocks? result))))
@@ -286,7 +299,7 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the canonical value is not written to the record"
-  (let* ((r (fresh-registry))
+  (let* ((r (fresh-registry-with-always))
          (session (make-test-session))
          (value (run-one r (call 'always '()) (make-test-signal))))
     (run-one r (call 'always '()) (make-test-signal) #:session session)
