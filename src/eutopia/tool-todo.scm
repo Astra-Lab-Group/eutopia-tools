@@ -46,10 +46,12 @@
 ;; this tool." So the tool has no list of its own: a later call replaces what an earlier one
 ;; wrote because the session holds snapshots and the last one wins.
 (define (todo-snapshot-of session)
-  "The last snapshot written, or #f."
+  "The last snapshot written, or #f. A snapshot is the entry's `todo` field."
   (let loop ((entries (session-raw-entries session)))
     (cond ((null? entries) #f)
-          ((assq 'todo (car entries)) (cadr (assq 'todo (car entries))))
+          ((assq 'todo (car entries))
+           (let ((p (assq 'todo (car entries))))
+             (cdr p)))
           (else (loop (cdr entries))))))
 
 ;; The session fixture is a vector; reading it here keeps the tool independent of how a session
@@ -57,12 +59,18 @@
 (define (session-raw-entries session) (vector-ref session 1))
 
 (define (todo-list session)
+  "The list as last written. A snapshot is `(list . items)`."
   (let ((snapshot (todo-snapshot-of session)))
-    (and snapshot (cadr (assq 'list snapshot)))))
+    (and snapshot
+         (if (and (pair? snapshot) (eq? (car snapshot) 'list))
+             (cdr snapshot)
+             snapshot))))
 
 (define (append-snapshot! session items)
+  ;; A later call replaces what an earlier one wrote because the session holds snapshots and the
+  ;; last one wins; there is no add, no remove and no reorder.
   (vector-set! session 1
-               (cons (list (cons 'todo (list (list 'list items)))) (vector-ref session 1)))
+               (cons (list (cons 'todo (cons 'list items))) (vector-ref session 1)))
   #t)
 
 ;; ---------------------------------------------------------------------------
@@ -70,6 +78,8 @@
 ;; ---------------------------------------------------------------------------
 
 (define (todo-call items)
+  "A call carrying the whole list. The list is one argument, not one argument per item."
+  ;; The list is one argument: its value is the whole list.
   (call 'todo (list (cons 'items items))))
 
 (define (register-todo-tool! r . args)
@@ -81,9 +91,9 @@
                #:parameters '((items . list))
                #:execute (lambda (arguments signal)
                            (let ((items (cdr (assq 'items arguments)))
-                                 (session (karg args #:session #f)))
+                                 (session (current-session)))
                              (when (not session)
-                               (error "todo: a todo call needs an owning agent's session"))
+                               (throw 'no-owning-agent "todo: a todo call needs an owning agent's session"))
                              (append-snapshot! session items)
                              (make-result 'ok
                                           #:canonical-value items

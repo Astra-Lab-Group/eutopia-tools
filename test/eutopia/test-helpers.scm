@@ -200,8 +200,9 @@
   (and (pair? entry) (eq? (car entry) 'wait-entry)))
 
 (define (wait-entry-call-id entry)
+  "The call a recorded wait belongs to. The field is a pair, so its value is the cdr."
   (let ((p (assq 'call-id (cdr entry))))
-    (and p (cadr p))))
+    (and p (cdr p))))
 
 (define (policy-applied policy)
   "What a policy decided to apply. A call must not be able to change it."

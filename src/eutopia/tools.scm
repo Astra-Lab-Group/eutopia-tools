@@ -12,7 +12,7 @@
   #:use-module (ice-9 threads)
   #:export (make-tool-registry
             register-tool! tool-spec tool-registered? tool-name object
-            admit-tools declared-tools resolve-tool
+            admit-tools declared-tools resolve-tool current-session
             run-one run-batch execute-tool!
             call call-id call-name call-args call-result
             call-settled? call-succeeded? call-failed? call-skipped? call-aborted?
@@ -36,31 +36,33 @@
 
 ;; A tool is a name, a description, a parameter shape, a result shape, and a procedure. The
 ;; declaration is what the registry holds; the procedure is what it dispatches to.
-(define (tool-spec name . args)
-  (list 'tool-spec
-        (list 'name name)
-        (list 'description (or (karg args #:description #f) ""))
-        (list 'parameters (or (karg args #:parameters #f) '()))
-        (list 'result (or (karg args #:result #f) 'any))
-        (list 'when (karg args #:when #f))
-        (list 'timeout-ms (karg args #:timeout-ms #f))
-        (list 'execute (or (karg args #:execute #f)
-                           (lambda (arguments signal) (list 'ok arguments))))))
-
 ;; A parameter shape, written as the contract writes it: `(object (path string) (limit
 ;; integer))`. The fields are data — `path` names a parameter, it is not a variable.
 (define-syntax object
   (syntax-rules ()
     ((_ field ...) (list 'object '(field ...)))))
 
+(define (tool-spec name . args)
+  "A tool's declaration. The fields are pairs, so a value that is itself a list stays one
+   value rather than being flattened into the field."
+  (list 'tool-spec
+        (cons 'name name)
+        (cons 'description (or (karg args #:description #f) ""))
+        (cons 'parameters (or (karg args #:parameters #f) '()))
+        (cons 'result (or (karg args #:result #f) 'any))
+        (cons 'when (karg args #:when #f))
+        (cons 'timeout-ms (karg args #:timeout-ms #f))
+        (cons 'execute (or (karg args #:execute #f)
+                           (lambda (arguments signal) (list 'ok arguments))))))
+
 (define (spec-field spec key)
+  "A declaration's field. The fields are pairs, so the value is the cdr."
   (let ((p (assq key (cdr spec))))
-    (and p (cadr p))))
+    (and p (cdr p))))
 
 (define (tool-name spec) (spec-field spec 'name))
 
 (define (tool-parameters spec) (spec-field spec 'parameters))
-(define (tool-timeout spec) (spec-field spec 'timeout-ms))
 
 ;; ---------------------------------------------------------------------------
 ;; The registry
@@ -104,6 +106,9 @@
 ;; ---------------------------------------------------------------------------
 
 (define *admitting* #f)
+(define *current-session* #f)
+
+(define (current-session) *current-session*)
 
 (define (admit-tools r agent selection signal)
   "The tools whose condition holds for this agent, selection and signal.
@@ -268,7 +273,12 @@
      ((eq? params '()) #t)
      (else
       (let* ((fields (if (and (pair? params) (eq? (car params) 'object))
-                         (cadr params)
+                         ;; The `object` form builds `(object ((path string) (offset integer)))`,
+                         ;; whose cdr is a one-element list holding the fields.
+                         (let ((inner (cdr params)))
+                           (if (and (= 1 (length inner)) (list? (car inner)))
+                               (car inner)
+                               inner))
                          params))
              (allowed (map car fields)))
         (let loop ((rest args))
@@ -278,7 +288,13 @@
            (else
             (let* ((name (caar rest))
                    (value (cdar rest))
-                   (declared (let ((f (assq name fields))) (and f (cadr f))))
+                   ;; The declaration writes a field as `(path string)`, so its type is the
+                   ;; field's cadr; a pair `(path . string)` would be the cdr.
+                   (declared (let ((f (assq name fields)))
+                               (and f
+                                    (if (and (pair? (cdr f)) (null? (cddr f)))
+                                        (cadr f)
+                                        (cdr f)))))
                    (ok (cond
                         ((not declared) #t)
                         ((eq? declared 'string) (string? value))
@@ -302,7 +318,13 @@
    Execution timeout is final: the call ends with whatever it had."
   (if (not timeout)
       (catch #t (lambda () (body args signal))
-                (lambda (key . rest) (make-result 'error #:error-id key)))
+                (lambda (key . rest)
+                  ;; A programming error is re-raised rather than turned into a result: a
+                  ;; result tells the model something it can act on, and "you called this
+                  ;; without an agent" is not that.
+                  (if (eq? key 'no-owning-agent)
+                      (apply throw key rest)
+                      (make-result 'error #:error-id key))))
       (let ((done #f) (value #f))
         (call-with-new-thread
          (lambda ()
@@ -338,7 +360,19 @@
                                        #:reason (format #f "invalid argument: ~a"
                                                         (validate-arguments spec args)))))
      (else
-      (let* ((raw (run-with-timeout (spec-field spec 'execute) args signal
+      (let* ((session (karg kw #:session #f))
+             ;; A body that records something — a todo snapshot, a question — needs the session
+             ;; it is acting for. It reaches the body as a keyword argument.
+             ;; The body's own signature is (arguments signal); the session arrives as a
+             ;; keyword so a body that records something can reach it, and a body that does
+             ;; not ignores it.
+             ;; A body that records something reaches the session through the dynamic state
+             ;; rather than a third argument: the body's signature is (arguments signal), and
+             ;; widening every tool's signature to carry a session would make the common case
+             ;; pay for the rare one.
+             (_ (set! *current-session* session))   ; reset by the caller after each call
+             (body (lambda (a s) ((spec-field spec 'execute) a s)))
+             (raw (run-with-timeout body args signal
                                     (spec-field spec 'timeout-ms)))
              ;; A body may return a bare value or a result. Both are results to the caller.
              (normalised (if (and (pair? raw) (eq? (car raw) 'result))
@@ -356,7 +390,10 @@
 (define (run-one r c signal . kw)
   "Run one call and return the call with its result."
   (let ((session (karg kw #:session #f)))
-    (let ((executed (execute-tool! r (call-name c) (call-args c) signal)))
+    ;; The session reaches a body through dynamic state; it is cleared after every call so a
+    ;; call without a session cannot see the previous one's.
+    (set! *current-session* #f)
+    (let ((executed (execute-tool! r (call-name c) (call-args c) signal #:session session)))
       (when session
         ;; Only the content blocks are recorded; the canonical value is not. Whether the turn
         ;; concluded is recorded too, because the loop's next move depends on it.
