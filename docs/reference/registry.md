@@ -126,6 +126,22 @@ recording it would duplicate what the content already says.
 **A result may end the turn.** A tool that answers the question the task was waiting on says so,
 and the loop commits the batch instead of asking the model again.
 
+**A tool's body returns its output, not a verdict.** A body that returns a value produces a
+succeeded result carrying that value; a body that fails raises, and the raise becomes an error
+result. The body does not construct a result to say it succeeded, because a tool that has to
+report its own status can report the wrong one.
+
+```scheme
+;; a body returns what it produced
+(lambda (arguments signal)
+  (make-result #:exit-code 1))            ; a status is a field of a result, not a verdict
+```
+
+**A status field is not a verdict either.** An exit code, a count of matches, whether a window
+reached the end of a file: these are what the call produced, and a non-zero exit is output. A
+tool that found nothing and a tool that broke are different, and the exit code is how a caller
+tells them apart.
+
 ## Results
 
 **A tool result is content, and the model reads it as it reads anything else.** There is no
