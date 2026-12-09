@@ -105,17 +105,21 @@
 ;; ---------------------------------------------------------------------------
 
 (define (make-test-provider . args)
-  "A provider with a name and an authenticate procedure, as the credential contract describes."
-  (let loop ((rest args) (name 'test-provider) (authenticate #f) (search #f))
+  "A provider with a name, an authenticate procedure, a fetch and a search, as the web contract
+   describes. What it does not have is a field it was not given."
+  (let loop ((rest args) (name 'test-provider) (authenticate #f) (fetch #f) (search #f))
     (cond
      ((null? rest)
-      (list 'provider (list 'name name)
+      (list 'provider
+            (list 'name name)
             (list 'authenticate authenticate)
+            (list 'fetch fetch)
             (list 'search search)))
-     ((eq? (car rest) #:authenticate) (loop (cddr rest) name (cadr rest) search))
-     ((eq? (car rest) #:search) (loop (cddr rest) name authenticate (cadr rest)))
-     ((eq? (car rest) #:name) (loop (cddr rest) (cadr rest) authenticate search))
-     (else (loop (cdr rest) name authenticate search)))))
+     ((eq? (car rest) #:authenticate) (loop (cddr rest) name (cadr rest) fetch search))
+     ((eq? (car rest) #:fetch) (loop (cddr rest) name authenticate (cadr rest) search))
+     ((eq? (car rest) #:search) (loop (cddr rest) name authenticate fetch (cadr rest)))
+     ((eq? (car rest) #:name) (loop (cddr rest) (cadr rest) authenticate fetch search))
+     (else (loop (cdr rest) name authenticate fetch search)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Files

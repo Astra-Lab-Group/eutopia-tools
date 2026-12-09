@@ -20,7 +20,8 @@
              (eutopia tool-todo)
              (eutopia tool-files)
              (eutopia tool-terminal)
-             (eutopia tool-search))
+             (eutopia tool-search)
+             (eutopia tool-web))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Harness
@@ -774,6 +775,11 @@
 
 (check-that "a fetch result carries the final URL"
   (let* ((r (fresh-registry))
+         (_ (register-web-tool! r #:provider
+              (make-test-provider #:fetch (lambda (url)
+                                            (list (cons 'final-url "http://example.test/landed")
+                                                  (cons 'content-type "text/html")
+                                                  (cons 'text "ok"))))))
          (result (run-one r (fetch-call "http://example.test/start")
                           (make-test-signal))))
     (equal? (fetch-result-final-url result) "http://example.test/landed")))
@@ -787,6 +793,11 @@
 
 (check-that "a fetch result carries the content type"
   (let* ((r (fresh-registry))
+         (_ (register-web-tool! r #:provider
+              (make-test-provider #:fetch (lambda (url)
+                                            (list (cons 'final-url url)
+                                                  (cons 'content-type "text/html")
+                                                  (cons 'text "ok"))))))
          (result (run-one r (fetch-call "http://example.test/") (make-test-signal))))
     (string? (fetch-result-content-type result))))
 
@@ -799,6 +810,10 @@
 
 (check-that "a search result carries a declared count"
   (let* ((r (fresh-registry))
+         (_ (register-web-tool! r #:provider
+              (make-test-provider #:search (lambda (q)
+                                             (list (cons 'declared-count 42)
+                                                   (cons 'items '()))))))
          (result (run-one r (search-call "query") (make-test-signal))))
     (exact-integer? (search-results-declared-count result))))
 
