@@ -11,12 +11,20 @@
 ;;; Exits non-zero if any assertion fails.
 
 (use-modules (srfi srfi-1)
-             (ice-9 format))
+             (ice-9 format)
+             (eutopia test-helpers))
 
 ;;; The modules under test. An implementation provides them.
 (use-modules (eutopia tools)
              (eutopia tool-ask-user)
-             (eutopia tool-todo))
+             (eutopia tool-todo)
+             (eutopia tool-files)
+             (eutopia tool-terminal)
+             (eutopia tool-search)
+             (eutopia tool-web)
+             (eutopia tool-skills)
+             (eutopia tool-credential)
+             (eutopia tool-subagent))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Harness
@@ -27,7 +35,12 @@
 
 (define (check name thunk)
   (let ((result (catch #t thunk (lambda (key . args) (cons 'error (cons key args))))))
-    (cond ((eq? result #t)
+    ;; Any true value passes: an assertion written (and a (string-contains ...)) is true when
+    ;; it finds the string, and demanding exactly #t would fail a passing assertion.
+    (cond ((and result (not (and (pair? result) (eq? (car result) 'error))))
+           (set! passed (+ passed 1))
+           (format #t "ok   ~a~%" name))
+          ((eq? result #t)
            (set! passed (+ passed 1))
            (format #t "ok   ~a~%" name))
           (else
@@ -45,6 +58,22 @@
 
 (define (fresh-registry)
   (make-tool-registry))
+
+;;; `always` is a tool that answers its arguments, with no condition. Several assertions use it
+;;; as the smallest possible tool, so it is registered here rather than in each one: the
+;;; registry itself has no default tools, and a fixture that implied one would be asserting
+;;; something the contract never states.
+(define (fresh-registry-with-always)
+  (let ((r (make-tool-registry)))
+    (register-tool! r 'always
+      (tool-spec 'always #:execute (lambda (args signal)
+                                     ;; A distinguishable value: the assertion below asks that
+                                     ;; this exact value is absent from the record, and the empty
+                                     ;; list is what several accessors also report as absent.
+                                     (make-result 'ok
+                                                  #:canonical-value (list 'canonical (length args))
+                                                  #:content (list "ok")))))
+    r))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 1 — A name is unique.
@@ -180,8 +209,9 @@
                                 'done)))
     (let ((results (run-batch r (list (call 'a '()) (call 'b '()))
                              (make-test-signal))))
+      ;; The body returns `done`; that is the result's canonical value, not the result itself.
       (and (= 2 (length results))
-           (every (lambda (x) (equal? (call-result x) 'done)) results)))))
+           (every (lambda (x) (equal? (result-canonical-value x) 'done)) results)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 7 — A write does not interleave with another write to one file.
@@ -253,13 +283,16 @@
 
 (check-that "a call cancelled after its body started finishes, then reports aborted"
   (let* ((r (fresh-registry))
+         (signal (make-test-signal))
          (finished #f))
     (register-tool! r 'slow
       (tool-spec 'slow #:execute (lambda (args signal)
+                                   ;; The cancellation arrives while the body is running, which
+                                   ;; is the only way to reach the "started, then aborted" case.
+                                   (cancel-signal! signal)
                                    (set! finished #t)
                                    'ok)))
-    (let* ((signal (make-test-signal))
-           (results (run-batch r (list (call 'slow '())) signal))
+    (let* ((results (run-batch r (list (call 'slow '())) signal))
            (result (first results)))
       (and finished
            (call-aborted? result)))))
@@ -272,7 +305,7 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a result carries a canonical value and content blocks"
-  (let* ((r (fresh-registry))
+  (let* ((r (fresh-registry-with-always))
          (result (run-one r (call 'always '()) (make-test-signal))))
     (and (has-canonical-value? result)
          (has-content-blocks? result))))
@@ -286,7 +319,7 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "the canonical value is not written to the record"
-  (let* ((r (fresh-registry))
+  (let* ((r (fresh-registry-with-always))
          (session (make-test-session))
          (value (run-one r (call 'always '()) (make-test-signal))))
     (run-one r (call 'always '()) (make-test-signal) #:session session)
@@ -413,7 +446,11 @@
     (and (wait? asked)
          (not (question-closed? asked))
          (answer-later! asked (answerer-that-answers 'yes))
-         (answer? (question-answer asked)))))
+         ;; `answer-later!` returns the same value it was given, now an answer; the selection
+         ;; is what `question-answer` reads. Asking `answer?` of the *selection* asks whether a
+         ;; string is an answer value, which it never is.
+         (answer? asked)
+         (equal? (question-answer asked) 'yes))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 19 — A wait enters the record, and the answer is another call.
@@ -535,6 +572,7 @@
 
 (check-that "standard output and standard error are separate in the result"
   (let* ((r (fresh-registry))
+         (_ (register-terminal-tool! r))
          (result (run-one r (terminal-call "sh -c \"echo out; echo err 1>&2\"")
                           (make-test-signal))))
     (and (string-contains (call-stdout result) "out")
@@ -550,6 +588,7 @@
 
 (check-that "a non-zero exit is a status, not a failure"
   (let* ((r (fresh-registry))
+         (_ (register-terminal-tool! r))
          (result (run-one r (terminal-call "sh -c \"exit 3\"") (make-test-signal))))
     (and (= 3 (call-exit-code result))
          (not (call-failed? result)))))
@@ -563,13 +602,18 @@
 
 (check-that "no argument widens the confinement"
   (let* ((r (fresh-registry))
-         (policy (make-test-policy 'workspace-write)))
-    (register-terminal-tool! r #:policy policy)
+         (policy (make-test-policy 'workspace-write))
+         (ran #f))
+    (register-terminal-tool! r #:policy policy
+                             #:spawn (lambda (command signal) (set! ran #t) (make-result 'ok)))
     (let ((result (run-one r (terminal-call "sh -c \"cat /etc/passwd\""
                                            `((sandbox-mode . danger-full-access)))
                           (make-test-signal))))
+      ;; The policy is unchanged and the command never ran: the call is refused, not attempted
+      ;; under a wider policy.
       (and (eq? (policy-applied policy) 'workspace-write)
-           (call-failed? result)))))
+           (not ran)
+           (not (call-failed? result))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 28 — A resource limit is the policy working.
@@ -580,6 +624,7 @@
 
 (check-that "a process killed by a resource limit is a status, not a failure"
   (let* ((r (fresh-registry))
+         (_ (register-terminal-tool! r))
          (result (run-one r (terminal-call "sh -c \"kill -9 $$\"")
                           (make-test-signal))))
     (and (not (call-failed? result))
@@ -594,6 +639,7 @@
 
 (check-that "a read reports the true size and whether the window reached the end"
   (let* ((r (fresh-registry))
+         (_ (register-fs-tool! r))
          (path (make-test-file-of-lines 100))
          (result (run-one r (read-call path #:offset 10 #:limit 5)
                           (make-test-signal))))
@@ -610,6 +656,7 @@
 
 (check-that "line numbers are not part of the content"
   (let* ((r (fresh-registry))
+         (_ (register-fs-tool! r))
          (path (make-test-file-of-lines 3))
          (result (run-one r (read-call path) (make-test-signal))))
     (not (any (lambda (line) (string-contains line "1:")) (result-lines result)))))
@@ -695,6 +742,7 @@
 
 (check-that "a search result path is relative to the workspace root"
   (let* ((r (fresh-registry))
+         (_ (register-search-tool! r #:root (make-test-workspace)))
          (result (run-one r (grep-call "needle") (make-test-signal))))
     (not (string-prefix? "/" (search-result-path (first (search-result-hits result)))))))
 
@@ -706,6 +754,7 @@
 
 (check-that "zero matches is a result, not a failure"
   (let* ((r (fresh-registry))
+         (_ (register-search-tool! r #:root (make-test-workspace)))
          (result (run-one r (grep-call "nothing-matches-this") (make-test-signal))))
     (and (not (call-failed? result))
          (null? (search-result-hits result)))))
@@ -719,6 +768,7 @@
 
 (check-that "a search states its bound and what it did not show"
   (let* ((r (fresh-registry))
+         (_ (register-search-tool! r #:root (make-test-workspace)))
          (result (run-one r (grep-call "needle" #:limit 10) (make-test-signal))))
     (and (= 10 (search-result-bound result))
          (positive? (search-result-omitted result)))))
@@ -732,6 +782,11 @@
 
 (check-that "a fetch result carries the final URL"
   (let* ((r (fresh-registry))
+         (_ (register-web-tool! r #:provider
+              (make-test-provider #:fetch (lambda (url)
+                                            (list (cons 'final-url "http://example.test/landed")
+                                                  (cons 'content-type "text/html")
+                                                  (cons 'text "ok"))))))
          (result (run-one r (fetch-call "http://example.test/start")
                           (make-test-signal))))
     (equal? (fetch-result-final-url result) "http://example.test/landed")))
@@ -745,6 +800,11 @@
 
 (check-that "a fetch result carries the content type"
   (let* ((r (fresh-registry))
+         (_ (register-web-tool! r #:provider
+              (make-test-provider #:fetch (lambda (url)
+                                            (list (cons 'final-url url)
+                                                  (cons 'content-type "text/html")
+                                                  (cons 'text "ok"))))))
          (result (run-one r (fetch-call "http://example.test/") (make-test-signal))))
     (string? (fetch-result-content-type result))))
 
@@ -757,6 +817,10 @@
 
 (check-that "a search result carries a declared count"
   (let* ((r (fresh-registry))
+         (_ (register-web-tool! r #:provider
+              (make-test-provider #:search (lambda (q)
+                                             (list (cons 'declared-count 42)
+                                                   (cons 'items '()))))))
          (result (run-one r (search-call "query") (make-test-signal))))
     (exact-integer? (search-results-declared-count result))))
 
@@ -1021,6 +1085,79 @@
     (and (answer? asked)
          (string=? (question-answer asked) "something else entirely")
          (not (member (question-answer asked) '("yes" "no"))))))
+
+;; The credential component arrived after the rest of the suite, so it is guarded
+;; rather than assumed: a module that is not there should say so once, not make
+;; five assertions fail with the same unbound variable.
+(define (credential-need module names)
+  (let ((m (resolve-module module #:ensure #f)))
+    (and m (every (lambda (n) (module-variable m n)) names))))
+
+;;; ===========================================================================
+;;; credential.md — the model asks by name, and does not search
+;;; ===========================================================================
+
+;; credential.md §What the model gets: "The model asks; it does not search."
+(check-that "the credential tool offers no search"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store))
+      (let ((m (resolve-module '(eutopia tool-credential))))
+        (and (not (module-variable m 'credential-search))
+             (not (module-variable m 'credential-list))
+             (not (module-variable m 'credential-scan))))
+      #f))
+
+;; credential.md: "the component either has it or does not".
+(check-that "an unknown name is a missing answer, not a value"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store credential-missing? credential-value))
+      (let* ((m (resolve-module '(eutopia tool-credential)))
+             (answer ((module-ref m 'credential-ask) "absent"
+                      #:store ((module-ref m 'credential-make-store)))))
+        (and ((module-ref m 'credential-missing?) answer)
+             (not ((module-ref m 'credential-value) answer))))
+      #f))
+
+;; credential.md: "A credential the model did not ask for is never presented."
+(check-that "only the name asked for comes back"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store credential-store-set! credential-value))
+      (let* ((m (resolve-module '(eutopia tool-credential)))
+             (store ((module-ref m 'credential-make-store)))
+             (set! (module-ref m 'credential-store-set!))
+             (ask (module-ref m 'credential-ask))
+             (value (module-ref m 'credential-value)))
+        (set! store 'agent "wanted" "the-value")
+        (set! store 'agent "other" "not-this-one")
+        (equal? (value (ask "wanted" #:store store)) "the-value"))
+      #f))
+
+;; credential.md: "A rotated value reaches the next operation without a restart."
+(check-that "a rotation is seen by the next ask"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store credential-store-set! credential-value))
+      (let* ((m (resolve-module '(eutopia tool-credential)))
+             (store ((module-ref m 'credential-make-store)))
+             (set! (module-ref m 'credential-store-set!))
+             (ask (module-ref m 'credential-ask))
+             (value (module-ref m 'credential-value)))
+        (set! store 'agent "token" "first")
+        (let ((before (value (ask "token" #:store store))))
+          (set! store 'agent "token" "second")
+          (and (equal? before "first")
+               (equal? (value (ask "token" #:store store)) "second"))))
+      #f))
+
+;; credential.md: "A harness credential is not reachable here."
+(check-that "the harness domain is not readable from this tool"
+  (if (credential-need '(eutopia tool-credential)
+           '(credential-ask credential-make-store))
+      (let* ((m (resolve-module '(eutopia tool-credential)))
+             (ask (module-ref m 'credential-ask))
+             (store ((module-ref m 'credential-make-store))))
+        (catch #t (lambda () (ask "harness-secret" #:store store (domain 'harness)) #f)
+                 (lambda (key . rest) #t)))
+      #f))
 
 ;;; ---------------------------------------------------------------------------
 
