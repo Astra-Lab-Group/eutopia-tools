@@ -196,15 +196,19 @@
           ((null? (cddr p)) (cadr p))
           (else (cdr p)))))
 
-(define (result-ok? result) (eq? (rfield result 'status) 'ok))
-(define (result-canonical-value result) (rfield result 'canonical-value))
-(define (result-content result) (rfield result 'content))
+(define (result-ok? x) (eq? (rfield (as-result x) 'status) 'ok))
+(define (result-canonical-value x)
+  "The canonical value, from a call or a result."
+  (rfield (as-result x) 'canonical-value))
+(define (result-content x) (rfield (as-result x) 'content))
 ;; These take a call, like every other call-* accessor: the caller holds a call, and reaching
 ;; for its result to ask a question about it is one step too many.
 (define (as-result x)
+  "The result inside a call or a result. A call's result field is a pair, so one step reaches
+   the value; asking a result for its own result would loop."
   (cond ((not x) #f)
-        ((eq? (car x) 'result) x)
-        ((eq? (car x) 'call) (rfield x 'result))
+        ((and (pair? x) (eq? (car x) 'result)) x)
+        ((and (pair? x) (eq? (car x) 'call)) (rfield x 'result))
         (else x)))
 
 (define (has-canonical-value? x) (and (rfield (as-result x) 'canonical-value) #t))

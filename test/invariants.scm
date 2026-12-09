@@ -445,7 +445,11 @@
     (and (wait? asked)
          (not (question-closed? asked))
          (answer-later! asked (answerer-that-answers 'yes))
-         (answer? (question-answer asked)))))
+         ;; `answer-later!` returns the same value it was given, now an answer; the selection
+         ;; is what `question-answer` reads. Asking `answer?` of the *selection* asks whether a
+         ;; string is an answer value, which it never is.
+         (answer? asked)
+         (equal? (question-answer asked) 'yes))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 19 — A wait enters the record, and the answer is another call.
