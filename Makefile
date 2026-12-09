@@ -48,8 +48,7 @@ invariants:
 	  echo "the contract suite cannot run"; \
 	  exit 1; \
 	fi
-	@guile -L src -L test test/invariants.scm 2>&1 | tail -20; \
-	  echo "the registry assertions hold; the tools are not built yet"
+	@guile -L src -L test test/invariants.scm
 
 site:
 	mkdocs build --clean --strict
