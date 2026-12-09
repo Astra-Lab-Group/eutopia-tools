@@ -16,6 +16,7 @@
             run-one run-batch execute-tool!
             call call-id call-name call-args call-result
             call-settled? call-succeeded? call-failed? call-skipped? call-aborted?
+            call-refused?
             call-timed-out? call-exit-code call-stdout call-stderr call-reason call-error-id
             make-result result-ok? result-canonical-value result-content
             has-canonical-value? has-content-blocks?
@@ -221,16 +222,21 @@
 (define (call-succeeded? c)
   (let ((r (rfield c 'result))) (and r (result-ok? r) #t)))
 (define (call-failed? c)
-  "Whether the tool ran and failed. A validation refusal never ran, so it is not a failure:
+  "Whether the tool ran and failed. A refusal never ran, so it is not a failure:
    \"a refusal and a failure are different results\"."
+  (and (as-result c) (not (result-ok? (as-result c))) (not (call-refused? c)) #t))
+(define (call-skipped? c) (and (rfield c 'skipped) #t))
+(define (call-refused? c)
+  "Whether the registry refused the call before any executor ran. A refusal is an answer,
+   not an error in the tool: the name was not visible, or the arguments did not validate.
+   \"A refusal and a failure are different results\" — this is the question that separates
+   them."
   (let ((r (as-result c)))
     (and r
          (not (result-ok? r))
-         ;; These mean the executor was never reached: a refusal, not a failure.
-         (not (memq (rfield r 'error-id)
-                    '(invalid-arguments confinement-refused)))
+         (memq (rfield r 'error-id)
+               '(invalid-arguments confinement-refused unknown-tool))
          #t)))
-(define (call-skipped? c) (and (rfield c 'skipped) #t))
 (define (call-aborted? c)
   (let ((r (rfield c 'result))) (and r (rfield r 'aborted) #t)))
 (define (call-timed-out? c)
