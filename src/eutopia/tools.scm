@@ -234,7 +234,14 @@
 (define (call-reason c)
   (let ((r (as-result c)))
     (or (rfield r 'reason) (rfield r 'error-id))))
-(define (call-error-id c) (rfield c 'error-id))
+(define (call-error-id c)
+  "The kind of error a call reported, as a string: an error kind is a name a caller may match
+   on or print, and a string serves both."
+  (let ((id (rfield (as-result c) 'error-id)))
+    (cond ((not id) #f)
+          ((string? id) id)
+          ((symbol? id) (symbol->string id))
+          (else (format #f "~a" id)))))
 (define (call-id c) (rfield c 'id))
 
 ;; ---------------------------------------------------------------------------
