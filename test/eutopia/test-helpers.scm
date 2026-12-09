@@ -14,6 +14,7 @@
   #:use-module (ice-9 threads)
   #:use-module (ice-9 textual-ports)
   #:use-module (eutopia tools)
+  #:use-module (eutopia tool-skills)
   #:export (make-test-signal
             make-test-session session-entries
             make-test-agent make-test-model-selection
@@ -24,7 +25,7 @@
             test-file-append! entry-canonical-value entry-content
             loop-asks-again? approval-outcome question-call-id
             wait-entry? wait-entry-call-id policy-applied
-            make-test-workspace))
+            make-test-workspace fresh-skill-registry))
 
 ;; ---------------------------------------------------------------------------
 ;; The cancellation signal
@@ -219,3 +220,8 @@
     (call-with-output-file (string-append root "/c.txt")
       (lambda (port) (display "no match at all\n" port)))
     root))
+
+(define (fresh-skill-registry)
+  "A skill registry with no providers. Its own fixture rather than `fresh-registry`: a tool
+   registry admits tools, and a skill catalogue is a different question."
+  (make-skill-registry))
