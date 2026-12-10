@@ -48,7 +48,7 @@ invariants:
 	  echo "the contract suite cannot run"; \
 	  exit 1; \
 	fi
-	@guile -L src -L ../eutopia-cordis/src -L test -L ../eutopia-cordis/src test/invariants.scm
+	@guile -L src -L ../eutopia/src -L ../eutopia-cordis/src -L test -L ../eutopia-cordis/src test/invariants.scm
 
 site:
 	mkdocs build --clean --strict
