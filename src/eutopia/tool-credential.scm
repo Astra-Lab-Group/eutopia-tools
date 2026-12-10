@@ -11,10 +11,14 @@
 ;;; the next operation without a restart and without an edit to configuration.
 
 (define-module (eutopia tool-credential)
+  #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (eutopia tools)
-  #:export (credential-ask credential-make-store credential-store-set!
+  #:export (
+            component-provides component-version
+            tool-credential-effect-body tool-credential-service service-ref
+            credential-ask credential-make-store credential-store-set!
             credential? credential-name credential-value credential-missing?
             register-credential-tool!
             ;; keyword forms
@@ -115,3 +119,28 @@
       (lambda (arguments signal)
         (let ((wanted (let ((p (assq 'name arguments))) (and p (cdr p)))))
           (credential-ask wanted #:store store*)))))))
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-tool-credential))
+(define (component-version) "0.1.0")
+
+(define (service-ref service key)
+  "The operation KEY of SERVICE; one it does not carry is an error at the call site."
+  (let ((p (assq key (cdr service))))
+    (if p (cdr p) (error "eutopia-tool-credential: the service has no" key))))
+
+(define (tool-credential-service)
+  "What a consumer of this component may call."
+  (list 'service
+        (cons 'ask credential-ask)
+        (cons 'make-store credential-make-store)
+        (cons 'store-set! credential-store-set!)
+        (cons 'register! register-credential-tool!)))
+
+(define (tool-credential-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (ctx-provide ctx 'eutopia-tool-credential (tool-credential-service)))
+

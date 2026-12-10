@@ -7,10 +7,14 @@
 ;;; conditions, and dispatches. It is a switchboard: it validates, it routes, it returns.
 
 (define-module (eutopia tools)
+  #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (ice-9 threads)
-  #:export (make-tool-registry
+  #:export (
+            component-provides component-version
+            tools-effect-body tools-service service-ref
+            make-tool-registry
             register-tool! tool-spec tool-registered? tool-name object
             admit-tools declared-tools resolve-tool current-session
             run-one run-batch execute-tool!
@@ -455,3 +459,32 @@
                 lane-keys)))
       (for-each (lambda (th) (join-thread th)) threads))
     (map (lambda (i) (vector-ref slots i)) (iota n))))
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-tools))
+(define (component-version) "0.1.0")
+
+(define (service-ref service key)
+  "The operation KEY of SERVICE; one it does not carry is an error at the call site."
+  (let ((p (assq key (cdr service))))
+    (if p (cdr p) (error "eutopia-tools: the service has no" key))))
+
+(define (tools-service)
+  "What a consumer of this component may call."
+  (list 'service
+        (cons 'make-registry make-tool-registry)
+        (cons 'register! register-tool!)
+        (cons 'admit admit-tools)
+        (cons 'declared declared-tools)
+        (cons 'resolve resolve-tool)
+        (cons 'run-one run-one)
+        (cons 'run-batch run-batch)
+        (cons 'execute! execute-tool!)))
+
+(define (tools-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (ctx-provide ctx 'eutopia-tools (tools-service)))
+
