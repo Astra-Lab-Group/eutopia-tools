@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Bilingual documents and contracts
-        # `make docs` only: the contract suite answers a different question — whether the
-        # implementation satisfies the documents — and this repository has no implementation
-        # yet. Running it here would report a failure that says nothing about the documents.
         run: guix shell -D -f guix.scm -- make docs
+
+      - name: The contracts as assertions
+        run: guix shell -D -f guix.scm -- make contract invariants
