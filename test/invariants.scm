@@ -90,6 +90,41 @@
       (lambda _ #t))))
 
 ;;; ---------------------------------------------------------------------------
+;;; Invariant 1b — The visible set and the callable set are the same set.
+;;;
+;;; tools.md §Invocation: "The visible set and the callable set are the same
+;;; set." A name that was never registered resolves to nothing, so it is refused
+;;; at the registry rather than dispatched to an executor.
+;;; ---------------------------------------------------------------------------
+
+(check-that "a tool that is not visible is refused rather than run"
+  (let* ((r (fresh-registry))
+         (signal (make-test-signal))
+         (c (execute-tool! r 'not-registered '() signal)))
+    ;; A refusal is a returned value and is not a failure: no executor ran.
+    (and (call-refused? c) (not (call-failed? c)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 1c — A refusal and a failure are different results.
+;;;
+;;; An unknown name (refused) and a body that raised both arrive as results, and
+;;; a caller can tell them apart: one never reached an executor, the other did.
+;;; ---------------------------------------------------------------------------
+
+(check-that "a refusal is distinguishable from a tool that ran and failed"
+  (let* ((r (fresh-registry))
+         (signal (make-test-signal)))
+    (register-tool! r 'boom
+      (tool-spec 'boom #:execute (lambda (call signal) (error "the body raised"))))
+    (let ((refused (execute-tool! r 'absent '() signal))
+          (failed (execute-tool! r 'boom '() signal)))
+      (and (call-refused? refused)
+           (not (call-failed? refused))
+           (call-failed? failed)
+           (not (call-refused? failed))
+           (string=? (call-error-id refused) "unknown-tool")))))
+
+;;; ---------------------------------------------------------------------------
 ;;; Invariant 2 — Registration returns its own withdrawal.
 ;;;
 ;;; registry.md §A tool is a declaration: "Registration happens when a component
@@ -1160,6 +1195,35 @@
       #f))
 
 ;;; ---------------------------------------------------------------------------
+
+
+;;; ---------------------------------------------------------------------------
+;;; The component contract, checked for every component this repository ships.
+;;;
+;;; assembly.md §What a component is: a module exports what it provides, the version it is,
+;;; its effect body and its service, plus the reader a consumer uses. An operation reached
+;;; by calling the module is a second interface.
+;;; ---------------------------------------------------------------------------
+
+(define (module-export-list name)
+  "The names the module called NAME exports."
+  (let ((iface (resolve-interface name)) (out '()))
+    (module-for-each (lambda (sym var) (set! out (cons sym out))) iface)
+    out))
+
+(define (component-contract-holds? module)
+  (let ((iface (module-export-list module)))
+    (and (if (memq 'component-provides iface) #t #f)
+         (if (memq 'component-version iface) #t #f))))
+
+(check-that "eutopia-tools exports the component contract"
+  (component-contract-holds? '(eutopia tools)))
+
+(check-that "eutopia-tool-terminal exports the component contract"
+  (component-contract-holds? '(eutopia tool-terminal)))
+
+(check-that "eutopia-tool-credential exports the component contract"
+  (component-contract-holds? '(eutopia tool-credential)))
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))

@@ -7,12 +7,17 @@
 ;;; unconditional — no argument widens it.
 
 (define-module (eutopia tool-terminal)
+  #:use-module (eutopia service)
+  #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (ice-9 popen)
   #:use-module (ice-9 textual-ports)
   #:use-module (eutopia tools)
-  #:export (register-terminal-tool! terminal-call
+  #:export (
+            component-provides component-version
+            tool-terminal-effect-body tool-terminal-service
+            register-terminal-tool! terminal-call
             spawn-with-output))
 
 (define (arg arguments key)
@@ -96,3 +101,21 @@
                   (if (kw args #:approval)
                       (list (cons 'approval (kw args #:approval)))
                       '())))))
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-tool-terminal))
+(define (component-version) "0.1.0")
+
+(define (tool-terminal-service)
+  "What a consumer of this component may call."
+  (list 'service
+        (cons 'call terminal-call)
+        (cons 'register! register-terminal-tool!)))
+
+(define (tool-terminal-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (ctx-provide ctx 'eutopia-tool-terminal (tool-terminal-service)))
+
