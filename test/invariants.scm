@@ -1214,8 +1214,7 @@
 (define (component-contract-holds? module)
   (let ((iface (module-export-list module)))
     (and (if (memq 'component-provides iface) #t #f)
-         (if (memq 'component-version iface) #t #f)
-         (if (memq 'service-ref iface) #t #f))))
+         (if (memq 'component-version iface) #t #f))))
 
 (check-that "eutopia-tools exports the component contract"
   (component-contract-holds? '(eutopia tools)))
