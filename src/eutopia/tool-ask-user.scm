@@ -61,10 +61,10 @@
    A caller asks whether that call has settled; an id would be a number with no answer to that."
   (and (wait? x)
        (list 'call
-             (cons 'name 'ask-user)
-             (cons 'args '())
-             (cons 'result #f)
-             (cons 'id (vector-ref x 1)))))
+             (list 'name 'ask-user)
+             (list 'arguments '())
+             (list 'result #f)
+             (list 'id (vector-ref x 1)))))
 
 (define (question-answer x)
   "What the human selected. A caller asking this wants the answer, not the envelope it came in."
