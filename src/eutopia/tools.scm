@@ -161,11 +161,25 @@
 ;; The call
 ;; ---------------------------------------------------------------------------
 
-(define (call name args)
-  (list 'call (list 'name name) (list 'args args)))
+(define (rfield result key)
+  "A field of a call or a result.
+   Two shapes exist: a result writes its fields as lists, so `(status ok)` yields `ok`; a call
+   writes them as pairs, so `(name . ok)` yields `ok`. A reader should not have to know which,
+   and a value that is itself the empty list must not be mistaken for absent."
+  (let ((p (assq key (cdr result))))
+    (cond ((not p) #f)
+          ((not (pair? (cdr p))) (cdr p))
+          ((null? (cddr p)) (cadr p))
+          (else (cdr p)))))
 
-(define (call-name c) (cadr (assq 'name (cdr c))))
-(define (call-args c) (cadr (assq 'args (cdr c))))
+;; registry.md §The call: `call(name, arguments)`. The call is tagged and its fields are
+;; two-element lists, the same shape a result uses, so one reader serves both — which is what
+;; `rfield` is for.
+(define (call name args)
+  (list 'call (list 'name name) (list 'arguments args)))
+
+(define (call-name c) (rfield c 'name))
+(define (call-args c) (rfield c 'arguments))
 
 ;; A result carries two projections. The canonical value is what a caller needs; the content
 ;; blocks are what enters the record. Only one of them is recorded.
@@ -190,17 +204,6 @@
           (list 'stderr (karg rest #:stderr #f))
           (list 'timed-out (or (karg rest #:timed-out #f) #f))
           (list 'error-id (karg rest #:error-id #f)))))
-
-(define (rfield result key)
-  "A field of a call or a result.
-   Two shapes exist: a result writes its fields as lists, so `(status ok)` yields `ok`; a call
-   writes them as pairs, so `(name . ok)` yields `ok`. A reader should not have to know which,
-   and a value that is itself the empty list must not be mistaken for absent."
-  (let ((p (assq key (cdr result))))
-    (cond ((not p) #f)
-          ((not (pair? (cdr p))) (cdr p))
-          ((null? (cddr p)) (cadr p))
-          (else (cdr p)))))
 
 (define (result-ok? x) (eq? (rfield (as-result x) 'status) 'ok))
 (define (result-canonical-value x)
@@ -323,10 +326,10 @@
   "A call is an alist: its name, its arguments, its result, whether it was skipped.
    The fields are pairs, so a reader takes one step to the value."
   (list 'call
-        (cons 'name name)
-        (cons 'args args)
-        (cons 'result (karg kw #:result #f))
-        (cons 'skipped (karg kw #:skipped #f))))
+        (list 'name name)
+        (list 'arguments args)
+        (list 'result (karg kw #:result #f))
+        (list 'skipped (karg kw #:skipped #f))))
 
 (define (run-with-timeout body args signal timeout)
   "Run BODY, or give up after TIMEOUT milliseconds.
