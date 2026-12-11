@@ -426,9 +426,40 @@
       executed)))
 
 (define (call-path c)
-  "The path a call writes, when it names one."
-  (let ((p (assq 'path (call-args c))))
-    (and p (cdr p))))
+  "The path a call writes, when it names one.
+
+   A call whose arguments cannot be read writes no path and takes a lane of its own: lane
+   assignment happens before any call runs, so a reader that threw here would take the whole
+   batch down instead of failing the one call."
+  (let ((args (catch #t (lambda () (call-args c)) (lambda _ #f))))
+    (and (list? args)
+         (let ((p (assq 'path args)))
+           (and p (cdr p))))))
+
+;; registry.md §Each call settles on its own: three that succeed and one that fails are four
+;; results. A worker thread that raises dies without telling anyone — `join-thread` does not
+;; re-raise — so the slot it was filling stays empty, and an empty slot reaches the loop as a
+;; call that reported nothing. The error becomes that call's result instead, which is what the
+;; batch promises: every call answers, in the order it was given.
+(define (settle-one r c signal session)
+  (catch #t
+    (lambda () (run-one r c signal #:session session))
+    (lambda (key . args)
+      ;; The model gets a result it can read, and the operator still gets the trace: an error
+      ;; swallowed by a worker thread is invisible from both sides otherwise.
+      (let ((reason (format #f "~a" (if (pair? args) (car args) key))))
+        (format (current-error-port) "tools: a call did not settle: ~a: ~a~%" key reason)
+        (list 'call
+              (list 'name (safe-call-field c 'name))
+              (list 'arguments (safe-call-field c 'arguments))
+              (list 'result (make-result 'error
+                                         #:error-id key
+                                         #:reason reason)))))))
+
+;; The call may be what raised, so its own fields are read defensively: a reader that throws
+;; here would raise inside the handler and lose the original error.
+(define (safe-call-field c key)
+  (catch #t (lambda () (rfield c key)) (lambda _ #f)))
 
 (define (run-batch r calls signal . kw)
   "Run several calls in one step.
@@ -457,8 +488,8 @@
                        ;; Within a lane, in the order the caller gave.
                        (for-each (lambda (i)
                                    (vector-set! slots i
-                                                (run-one r (list-ref calls i) signal
-                                                         #:session session)))
+                                                (settle-one r (list-ref calls i) signal
+                                                            session)))
                                  (sort indices <))))))
                 lane-keys)))
       (for-each (lambda (th) (join-thread th)) threads))
