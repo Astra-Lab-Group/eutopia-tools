@@ -14,7 +14,7 @@
   #:use-module (ice-9 threads)
   #:export (
             component-provides component-version
-            tools-effect-body tools-service
+            tools-effect-body tools-service tools-surface
             make-tool-registry
             register-tool! tool-spec tool-registered? tool-name object
             admit-tools declared-tools resolve-tool current-session
@@ -479,6 +479,23 @@
         (cons 'run-one run-one)
         (cons 'run-batch run-batch)
         (cons 'execute! execute-tool!)))
+
+;; registry.md §Which tools this step admits: "A registry publishes the surface the loop wants."
+;; It takes the selection and answers the three procedures, so the shape of a declaration stays
+;; inside the component that owns it and a deployment does not rebuild the adapter.
+(define (tools-surface registry selection)
+  (list (cons 'admit
+              (lambda (agent signal)
+                (declared-tools (admit-tools registry agent selection signal))))
+        (cons 'schemas
+              (lambda (admitted)
+                (map (lambda (entry)
+                       (cons (cons 'name (entry-name entry)) (entry-spec entry)))
+                     admitted)))
+        (cons 'run
+              (lambda (calls record)
+                ;; The record is the loop's; this component settles calls and reports outcomes.
+                (run-batch registry calls #f)))))
 
 (define (tools-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
