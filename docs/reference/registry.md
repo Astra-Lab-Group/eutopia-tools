@@ -124,6 +124,11 @@ file are ordered, not interleaved.
 **Each call settles on its own.** Three that succeed and one that fails are four results, not a
 failed batch, and each enters the record as its own entry.
 
+**An error raised while a call settles becomes that call's result.** A worker that dies takes no
+call with it: the batch answers for every call it was given, in the order it was given. The error
+is reported twice — to the model as a result it can read, and to whoever runs the harness on
+standard error — because a failure visible to neither is not a failure anyone can act on.
+
 ## Cancellation
 
 **Cancelling a step does not abandon a call that has started.**
