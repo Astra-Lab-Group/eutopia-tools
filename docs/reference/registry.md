@@ -67,6 +67,12 @@ sequenceDiagram
     end
 ```
 
+**A call is tagged and its fields are two-element lists** — `(call (name terminal) (arguments
+((command . "echo hi"))))`. A result is written the same way, so one reader serves both, and a
+call without its tag is read the same: the field is what matters, not how many shapes have
+carried it. The loop turns a model's tool-call block into this shape, and that conversion happens
+in one place.
+
 **Validation happens before execution.** A call that does not match its schema never reaches the
 executor. The violation names the parameter and what was expected: a model that receives
 `invalid arguments` cannot correct itself, and a retry is a guess.
@@ -94,6 +100,21 @@ signal so that a cancelled preparation does not wait on it.
 definitions a call resolves against are read from the same admitted set, so a tool that appears
 in a prompt can be called and one that does not cannot.
 
+**The deployment supplies the selection; the loop supplies the signal.** The selection is the
+agent's own composition — which of the instance's tools this agent carries — and a deployment that
+draws no distinction passes `'all`. The signal is the run's, because the loop is what knows a run
+was cancelled.
+
+**A registry publishes the surface the loop wants.** It takes the selection and answers the three
+procedures — admit, schemas, run — so a deployment does not rebuild the adapter and the shape of a
+declaration stays inside the component that owns it.
+
+**A tool row joins the registry itself.** An instance document writes a tool as a component, and the
+row calls `add!` on the tools component that document holds when it activates — the dependency is
+declared with `(inject tools)`, so the tools component activates first. The tool's name is therefore
+written once, in the row, rather than a second time in some configuration. A document with no tool
+rows produces an empty registry, so the loop has no tools: a deployment with no tools, not an error.
+
 ## Several calls in one step
 
 **A step may carry more than one call.** Preparation and settlement run in order; dispatch may
@@ -102,6 +123,11 @@ file are ordered, not interleaved.
 
 **Each call settles on its own.** Three that succeed and one that fails are four results, not a
 failed batch, and each enters the record as its own entry.
+
+**An error raised while a call settles becomes that call's result.** A worker that dies takes no
+call with it: the batch answers for every call it was given, in the order it was given. The error
+is reported twice — to the model as a result it can read, and to whoever runs the harness on
+standard error — because a failure visible to neither is not a failure anyone can act on.
 
 ## Cancellation
 
