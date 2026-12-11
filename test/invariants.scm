@@ -287,6 +287,22 @@
            (call-failed? (second results))
            (not (call-failed? (third results)))))))
 
+;;; registry.md §Each call settles on its own: three that succeed and one that fails are four
+;;; results. A call the registry cannot even read — arguments that are not an association list —
+;;; is one of those failures, and it must not take the batch with it or leave its slot empty: a
+;;; worker thread that raises dies quietly, and `join-thread` does not re-raise.
+(check-that "a call the registry cannot read settles as a failure, and the batch still answers"
+  (let ((r (fresh-registry)))
+    (register-tool! r 'ok (tool-spec 'ok
+                                     #:parameters (object (n integer))
+                                     #:execute (lambda (args signal) 'fine)))
+    (let ((results (run-batch r (list (call 'ok 'not-a-list)
+                                      (call 'ok (list (cons 'n 1))))
+                              (make-test-signal))))
+      (and (= 2 (length results))
+           (call-failed? (first results))
+           (not (call-failed? (second results)))))))
+
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 9 — Cancelled before dispatch, the call never runs.
 ;;;
