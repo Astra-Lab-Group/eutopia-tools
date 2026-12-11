@@ -67,27 +67,29 @@
 ;; Registration
 ;; ---------------------------------------------------------------------------
 
-(define (register-terminal-tool! r . args)
-  "Register the terminal tool.
+(define (terminal-tool-spec . args)
+  "The terminal tool's declaration.
    SPAWN is injectable so that a test can observe the command string without running it; POLICY
    is held so that a call may not change it."
   (let ((spawn (or (kw args #:spawn) spawn-with-output))
         (policy (kw args #:policy)))
-    (register-tool!
-     r 'terminal
-     (tool-spec
-      'terminal
-      #:description "Run a shell command in a confined process."
-      #:parameters (object (command string) (sandbox-mode symbol))
-      #:execute
-      (lambda (arguments signal)
-        ;; A call that names a wider sandbox mode is refused rather than honoured: confinement
-        ;; has one owner and no call site may opt out of it.
-        (let ((requested (arg arguments 'sandbox-mode)))
-          (if (and requested (not (eq? requested 'workspace-write)))
-              (make-result 'error #:error-id 'confinement-refused
-                           #:reason "no argument widens the confinement")
-              (spawn (arg arguments 'command) signal))))))))
+    (tool-spec
+     'terminal
+     #:description "Run a shell command in a confined process."
+     #:parameters (object (command string) (sandbox-mode symbol))
+     #:execute
+     (lambda (arguments signal)
+       ;; A call that names a wider sandbox mode is refused rather than honoured: confinement
+       ;; has one owner and no call site may opt out of it.
+       (let ((requested (arg arguments 'sandbox-mode)))
+         (if (and requested (not (eq? requested 'workspace-write)))
+             (make-result 'error #:error-id 'confinement-refused
+                          #:reason "no argument widens the confinement")
+             (spawn (arg arguments 'command) signal)))))))
+
+(define (register-terminal-tool! r . args)
+  "Register the terminal tool in REGISTRY R."
+  (register-tool! r 'terminal (apply terminal-tool-spec args)))
 
 (define (terminal-call command . args)
   "A call to the terminal tool.
@@ -117,5 +119,13 @@
 
 (define (tool-terminal-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
-  (ctx-provide ctx 'eutopia-tool-terminal (tool-terminal-service)))
+
+  (ctx-provide ctx 'eutopia-tool-terminal (tool-terminal-service))
+  ;; registry.md §Which tools this step admits: a tool row joins the registry the document's
+  ;; tools component holds. The document declares the dependency — `(inject (tools))` — so the
+  ;; tools component has already provided its service when this body runs, and the row registers
+  ;; itself rather than being named a second place.
+  (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
+    (when tools
+      ((service-ref tools 'add!) 'terminal (terminal-tool-spec)))))
 

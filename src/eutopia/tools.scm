@@ -468,17 +468,29 @@
 (define (component-provides) '(eutopia-tools))
 (define (component-version) "0.1.0")
 
-(define (tools-service)
+;; The registry belongs to the component instance, not to a caller: a document names this
+;; component, and every tool row in that document registers into the one registry this instance
+;; holds. A caller that wants its own registry asks for one with `make-registry`.
+(define (tools-service . maybe-registry)
   "What a consumer of this component may call."
-  (list 'service
-        (cons 'make-registry make-tool-registry)
-        (cons 'register! register-tool!)
-        (cons 'admit admit-tools)
-        (cons 'declared declared-tools)
-        (cons 'resolve resolve-tool)
-        (cons 'run-one run-one)
-        (cons 'run-batch run-batch)
-        (cons 'execute! execute-tool!)))
+  (let ((registry (or (and (pair? maybe-registry) (car maybe-registry))
+                      (make-tool-registry))))
+    (list 'service
+          (cons 'make-registry make-tool-registry)
+          (cons 'register! register-tool!)
+          ;; registry.md §Which tools this step admits: "A registry publishes the surface the
+          ;; loop wants." `add!` is how a tool row joins, and `surface` is what the program asks
+          ;; for. Both work on the registry this instance holds.
+          (cons 'add! (lambda (name spec) (register-tool! registry name spec)))
+          (cons 'surface (lambda (selection) (tools-surface registry selection)))
+          (cons 'admit (lambda args (apply admit-tools registry args)))
+          ;; `declared` and `resolve` read a *step* — the result of admitting — not the
+          ;; registry, so they are passed through unchanged.
+          (cons 'declared declared-tools)
+          (cons 'resolve resolve-tool)
+          (cons 'run-one (lambda args (apply run-one registry args)))
+          (cons 'run-batch (lambda args (apply run-batch registry args)))
+          (cons 'execute! (lambda args (apply execute-tool! registry args))))))
 
 ;; registry.md §Which tools this step admits: "A registry publishes the surface the loop wants."
 ;; It takes the selection and answers the three procedures, so the shape of a declaration stays
