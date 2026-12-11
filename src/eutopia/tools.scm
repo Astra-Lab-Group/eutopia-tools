@@ -14,7 +14,7 @@
   #:use-module (ice-9 threads)
   #:export (
             component-provides component-version
-            tools-effect-body tools-service
+            tools-effect-body tools-service tools-surface
             make-tool-registry
             register-tool! tool-spec tool-registered? tool-name object
             admit-tools declared-tools resolve-tool current-session
@@ -161,11 +161,25 @@
 ;; The call
 ;; ---------------------------------------------------------------------------
 
-(define (call name args)
-  (list 'call (list 'name name) (list 'args args)))
+(define (rfield result key)
+  "A field of a call or a result.
+   Two shapes exist: a result writes its fields as lists, so `(status ok)` yields `ok`; a call
+   writes them as pairs, so `(name . ok)` yields `ok`. A reader should not have to know which,
+   and a value that is itself the empty list must not be mistaken for absent."
+  (let ((p (assq key (cdr result))))
+    (cond ((not p) #f)
+          ((not (pair? (cdr p))) (cdr p))
+          ((null? (cddr p)) (cadr p))
+          (else (cdr p)))))
 
-(define (call-name c) (cadr (assq 'name (cdr c))))
-(define (call-args c) (cadr (assq 'args (cdr c))))
+;; registry.md §The call: `call(name, arguments)`. The call is tagged and its fields are
+;; two-element lists, the same shape a result uses, so one reader serves both — which is what
+;; `rfield` is for.
+(define (call name args)
+  (list 'call (list 'name name) (list 'arguments args)))
+
+(define (call-name c) (rfield c 'name))
+(define (call-args c) (rfield c 'arguments))
 
 ;; A result carries two projections. The canonical value is what a caller needs; the content
 ;; blocks are what enters the record. Only one of them is recorded.
@@ -190,17 +204,6 @@
           (list 'stderr (karg rest #:stderr #f))
           (list 'timed-out (or (karg rest #:timed-out #f) #f))
           (list 'error-id (karg rest #:error-id #f)))))
-
-(define (rfield result key)
-  "A field of a call or a result.
-   Two shapes exist: a result writes its fields as lists, so `(status ok)` yields `ok`; a call
-   writes them as pairs, so `(name . ok)` yields `ok`. A reader should not have to know which,
-   and a value that is itself the empty list must not be mistaken for absent."
-  (let ((p (assq key (cdr result))))
-    (cond ((not p) #f)
-          ((not (pair? (cdr p))) (cdr p))
-          ((null? (cddr p)) (cadr p))
-          (else (cdr p)))))
 
 (define (result-ok? x) (eq? (rfield (as-result x) 'status) 'ok))
 (define (result-canonical-value x)
@@ -323,10 +326,10 @@
   "A call is an alist: its name, its arguments, its result, whether it was skipped.
    The fields are pairs, so a reader takes one step to the value."
   (list 'call
-        (cons 'name name)
-        (cons 'args args)
-        (cons 'result (karg kw #:result #f))
-        (cons 'skipped (karg kw #:skipped #f))))
+        (list 'name name)
+        (list 'arguments args)
+        (list 'result (karg kw #:result #f))
+        (list 'skipped (karg kw #:skipped #f))))
 
 (define (run-with-timeout body args signal timeout)
   "Run BODY, or give up after TIMEOUT milliseconds.
@@ -423,9 +426,40 @@
       executed)))
 
 (define (call-path c)
-  "The path a call writes, when it names one."
-  (let ((p (assq 'path (call-args c))))
-    (and p (cdr p))))
+  "The path a call writes, when it names one.
+
+   A call whose arguments cannot be read writes no path and takes a lane of its own: lane
+   assignment happens before any call runs, so a reader that threw here would take the whole
+   batch down instead of failing the one call."
+  (let ((args (catch #t (lambda () (call-args c)) (lambda _ #f))))
+    (and (list? args)
+         (let ((p (assq 'path args)))
+           (and p (cdr p))))))
+
+;; registry.md §Each call settles on its own: three that succeed and one that fails are four
+;; results. A worker thread that raises dies without telling anyone — `join-thread` does not
+;; re-raise — so the slot it was filling stays empty, and an empty slot reaches the loop as a
+;; call that reported nothing. The error becomes that call's result instead, which is what the
+;; batch promises: every call answers, in the order it was given.
+(define (settle-one r c signal session)
+  (catch #t
+    (lambda () (run-one r c signal #:session session))
+    (lambda (key . args)
+      ;; The model gets a result it can read, and the operator still gets the trace: an error
+      ;; swallowed by a worker thread is invisible from both sides otherwise.
+      (let ((reason (format #f "~a" (if (pair? args) (car args) key))))
+        (format (current-error-port) "tools: a call did not settle: ~a: ~a~%" key reason)
+        (list 'call
+              (list 'name (safe-call-field c 'name))
+              (list 'arguments (safe-call-field c 'arguments))
+              (list 'result (make-result 'error
+                                         #:error-id key
+                                         #:reason reason)))))))
+
+;; The call may be what raised, so its own fields are read defensively: a reader that throws
+;; here would raise inside the handler and lose the original error.
+(define (safe-call-field c key)
+  (catch #t (lambda () (rfield c key)) (lambda _ #f)))
 
 (define (run-batch r calls signal . kw)
   "Run several calls in one step.
@@ -454,8 +488,8 @@
                        ;; Within a lane, in the order the caller gave.
                        (for-each (lambda (i)
                                    (vector-set! slots i
-                                                (run-one r (list-ref calls i) signal
-                                                         #:session session)))
+                                                (settle-one r (list-ref calls i) signal
+                                                            session)))
                                  (sort indices <))))))
                 lane-keys)))
       (for-each (lambda (th) (join-thread th)) threads))
@@ -468,17 +502,46 @@
 (define (component-provides) '(eutopia-tools))
 (define (component-version) "0.1.0")
 
-(define (tools-service)
+;; The registry belongs to the component instance, not to a caller: a document names this
+;; component, and every tool row in that document registers into the one registry this instance
+;; holds. A caller that wants its own registry asks for one with `make-registry`.
+(define (tools-service . maybe-registry)
   "What a consumer of this component may call."
-  (list 'service
-        (cons 'make-registry make-tool-registry)
-        (cons 'register! register-tool!)
-        (cons 'admit admit-tools)
-        (cons 'declared declared-tools)
-        (cons 'resolve resolve-tool)
-        (cons 'run-one run-one)
-        (cons 'run-batch run-batch)
-        (cons 'execute! execute-tool!)))
+  (let ((registry (or (and (pair? maybe-registry) (car maybe-registry))
+                      (make-tool-registry))))
+    (list 'service
+          (cons 'make-registry make-tool-registry)
+          (cons 'register! register-tool!)
+          ;; registry.md §Which tools this step admits: "A registry publishes the surface the
+          ;; loop wants." `add!` is how a tool row joins, and `surface` is what the program asks
+          ;; for. Both work on the registry this instance holds.
+          (cons 'add! (lambda (name spec) (register-tool! registry name spec)))
+          (cons 'surface (lambda (selection) (tools-surface registry selection)))
+          (cons 'admit (lambda args (apply admit-tools registry args)))
+          ;; `declared` and `resolve` read a *step* — the result of admitting — not the
+          ;; registry, so they are passed through unchanged.
+          (cons 'declared declared-tools)
+          (cons 'resolve resolve-tool)
+          (cons 'run-one (lambda args (apply run-one registry args)))
+          (cons 'run-batch (lambda args (apply run-batch registry args)))
+          (cons 'execute! (lambda args (apply execute-tool! registry args))))))
+
+;; registry.md §Which tools this step admits: "A registry publishes the surface the loop wants."
+;; It takes the selection and answers the three procedures, so the shape of a declaration stays
+;; inside the component that owns it and a deployment does not rebuild the adapter.
+(define (tools-surface registry selection)
+  (list (cons 'admit
+              (lambda (agent signal)
+                (declared-tools (admit-tools registry agent selection signal))))
+        (cons 'schemas
+              (lambda (admitted)
+                (map (lambda (entry)
+                       (cons (cons 'name (entry-name entry)) (entry-spec entry)))
+                     admitted)))
+        (cons 'run
+              (lambda (calls record)
+                ;; The record is the loop's; this component settles calls and reports outcomes.
+                (run-batch registry calls #f)))))
 
 (define (tools-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
