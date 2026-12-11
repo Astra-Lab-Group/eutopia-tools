@@ -94,6 +94,15 @@ signal so that a cancelled preparation does not wait on it.
 definitions a call resolves against are read from the same admitted set, so a tool that appears
 in a prompt can be called and one that does not cannot.
 
+**The deployment supplies the selection; the loop supplies the signal.** The selection is the
+agent's own composition — which of the instance's tools this agent carries — and a deployment that
+draws no distinction passes `'all`. The signal is the run's, because the loop is what knows a run
+was cancelled.
+
+**A registry publishes the surface the loop wants.** It takes the selection and answers the three
+procedures — admit, schemas, run — so a deployment does not rebuild the adapter and the shape of a
+declaration stays inside the component that owns it.
+
 ## Several calls in one step
 
 **A step may carry more than one call.** Preparation and settlement run in order; dispatch may
