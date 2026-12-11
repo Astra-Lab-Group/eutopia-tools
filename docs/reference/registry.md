@@ -67,6 +67,12 @@ sequenceDiagram
     end
 ```
 
+**A call is tagged and its fields are two-element lists** — `(call (name terminal) (arguments
+((command . "echo hi"))))`. A result is written the same way, so one reader serves both, and a
+call without its tag is read the same: the field is what matters, not how many shapes have
+carried it. The loop turns a model's tool-call block into this shape, and that conversion happens
+in one place.
+
 **Validation happens before execution.** A call that does not match its schema never reaches the
 executor. The violation names the parameter and what was expected: a model that receives
 `invalid arguments` cannot correct itself, and a retry is a guess.
