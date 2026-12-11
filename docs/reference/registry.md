@@ -103,6 +103,12 @@ was cancelled.
 procedures — admit, schemas, run — so a deployment does not rebuild the adapter and the shape of a
 declaration stays inside the component that owns it.
 
+**A tool row joins the registry itself.** An instance document writes a tool as a component, and the
+row calls `add!` on the tools component that document holds when it activates — the dependency is
+declared with `(inject tools)`, so the tools component activates first. The tool's name is therefore
+written once, in the row, rather than a second time in some configuration. A document with no tool
+rows produces an empty registry, so the loop has no tools: a deployment with no tools, not an error.
+
 ## Several calls in one step
 
 **A step may carry more than one call.** Preparation and settlement run in order; dispatch may
