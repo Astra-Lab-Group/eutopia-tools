@@ -1294,5 +1294,19 @@
                    (lambda (key . args) key))))
     (equal? outcome 'misc-error)))
 
+(check-that "a body is injected into the session, and a second request injects it once"
+  (let* ((root (skills-probe-root "skills-load"))
+         (alpha (string-append root "/alpha"))
+         (registry (make-skill-registry))
+         (session (vector 'session '())))
+    (catch #t (lambda () (mkdir root)) (lambda args #t))
+    (catch #t (lambda () (mkdir alpha)) (lambda args #t))
+    (call-with-output-file (string-append alpha "/SKILL.md")
+      (lambda (port) (display "---\nname: alpha\nsummary: s\n---\nBODY\n" port)))
+    (register-skill-provider! registry 'filesystem (filesystem-skill-provider root))
+    (and (eq? 'loaded (load-skill! registry "alpha" #:session session))
+         (eq? 'already-loaded (load-skill! registry "alpha" #:session session))
+         (and (find skill-injected-body (vector-ref session 1)) #t))))
+
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
