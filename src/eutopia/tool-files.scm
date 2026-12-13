@@ -7,6 +7,8 @@
 ;;; read and are not part of the content.
 
 (define-module (eutopia tool-files)
+  #:use-module (eutopia service)
+  #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (ice-9 textual-ports)
@@ -14,7 +16,9 @@
   #:export (register-fs-tool!
             read-call write-call edit-call patch-call replacement
             result-file-size result-window-reached-end? result-lines
-            read-file-lines count-occurrences))
+            read-file-lines count-occurrences
+            read-tool-spec write-tool-spec edit-tool-spec patch-tool-spec
+            component-provides component-version fs-service fs-effect-body))
 
 ;; ---------------------------------------------------------------------------
 ;; Small helpers
@@ -177,41 +181,49 @@
 ;; Registration
 ;; ---------------------------------------------------------------------------
 
+(define (read-tool-spec)
+  "Read a file, or a window of one."
+  (tool-spec
+   'read
+   #:description "Read a file, or a window of one."
+   #:parameters (object (path string) (offset integer) (limit integer))
+   #:execute (lambda (arguments signal) (read-execute arguments))))
+
 (define (register-read-tool! r)
-  (register-tool!
-   r 'read
-   (tool-spec
-    'read
-    #:description "Read a file, or a window of one."
-    #:parameters (object (path string) (offset integer) (limit integer))
-    #:execute (lambda (arguments signal) (read-execute arguments)))))
+  (register-tool! r 'read (read-tool-spec)))
+
+(define (write-tool-spec)
+  "Write a file whole. Replaces; does not merge."
+  (tool-spec
+   'write
+   #:description "Write a file whole. Replaces; does not merge."
+   #:parameters (object (path string) (text string))
+   #:execute (lambda (arguments signal) (write-execute arguments))))
 
 (define (register-write-tool! r)
-  (register-tool!
-   r 'write
-   (tool-spec
-    'write
-    #:description "Write a file whole. Replaces; does not merge."
-    #:parameters (object (path string) (text string))
-    #:execute (lambda (arguments signal) (write-execute arguments)))))
+  (register-tool! r 'write (write-tool-spec)))
+
+(define (edit-tool-spec)
+  "Replace an exact string that occurs exactly once."
+  (tool-spec
+   'edit
+   #:description "Replace an exact string that occurs exactly once."
+   #:parameters (object (path string) (old string) (new string))
+   #:execute (lambda (arguments signal) (edit-execute arguments))))
 
 (define (register-edit-tool! r)
-  (register-tool!
-   r 'edit
-   (tool-spec
-    'edit
-    #:description "Replace an exact string that occurs exactly once."
-    #:parameters (object (path string) (old string) (new string))
-    #:execute (lambda (arguments signal) (edit-execute arguments)))))
+  (register-tool! r 'edit (edit-tool-spec)))
+
+(define (patch-tool-spec)
+  "Apply every replacement, or none."
+  (tool-spec
+   'patch
+   #:description "Apply every replacement, or none."
+   #:parameters (object (path string) (replacements list))
+   #:execute (lambda (arguments signal) (patch-execute arguments))))
 
 (define (register-patch-tool! r)
-  (register-tool!
-   r 'patch
-   (tool-spec
-    'patch
-    #:description "Apply every replacement, or none."
-    #:parameters (object (path string) (replacements list))
-    #:execute (lambda (arguments signal) (patch-execute arguments)))))
+  (register-tool! r 'patch (patch-tool-spec)))
 
 (define (register-fs-tool! r . args)
   "Register read, write, edit and patch."
@@ -219,3 +231,28 @@
   (register-write-tool! r)
   (register-edit-tool! r)
   (register-patch-tool! r))
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-tool-fs))
+(define (component-version) "0.1.0")
+
+(define (fs-service)
+  "What a consumer of this component may call: the four registrations."
+  (list 'service
+        (cons 'register! register-fs-tool!)))
+
+;; registry.md, Which tools this step admits: the rows join the tools component's registry. Four
+;; rows rather than one tool with a mode, because reading, writing, replacing one string and
+;; applying a set are questions a caller asks separately.
+(define (fs-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (ctx-provide ctx 'eutopia-tool-fs (fs-service))
+  (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
+    (when tools
+      ((service-ref tools 'add!) 'read (read-tool-spec))
+      ((service-ref tools 'add!) 'write (write-tool-spec))
+      ((service-ref tools 'add!) 'edit (edit-tool-spec))
+      ((service-ref tools 'add!) 'patch (patch-tool-spec)))))
