@@ -7,11 +7,15 @@
 ;;; caller's intention a thing assembled across calls.
 
 (define-module (eutopia tool-todo)
+  #:use-module (eutopia service)
+  #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (eutopia tools)
   #:export (compose-todo register-todo-tool! todo-call
-            todo-list todo-snapshot-of))
+            todo-list todo-snapshot-of todo-tool-spec
+            component-provides component-version
+            todo-service todo-effect-body))
 
 (define (karg args key default)
   (let loop ((rest args))
@@ -82,19 +86,49 @@
   ;; The list is one argument: its value is the whole list.
   (call 'todo (list (cons 'items items))))
 
+(define (todo-tool-spec)
+  "The todo tool. It has no owning agent of its own: it writes to whichever session the call
+   carries, and a call with no session is rejected."
+  (tool-spec 'todo
+             #:description "Replace the whole task list."
+             #:parameters '((items . list))
+             #:execute (lambda (arguments signal)
+                         (let ((items (cdr (assq 'items arguments)))
+                               (session (current-session)))
+                           (when (not session)
+                             (throw 'no-owning-agent "todo: a todo call needs an owning agent's session"))
+                           (append-snapshot! session items)
+                           (make-result 'ok
+                                        #:canonical-value items
+                                        #:content (list (format #f "todo: ~a items"
+                                                                (length items))))))))
+
 (define (register-todo-tool! r . args)
-  "Register the todo tool. The tool has no owning agent of its own: it writes to whichever
-   session the call carries, and a call with no session is rejected."
-  (register-tool! r 'todo
-    (tool-spec 'todo
-               #:description "Replace the whole task list."
-               #:parameters '((items . list))
-               #:execute (lambda (arguments signal)
-                           (let ((items (cdr (assq 'items arguments)))
-                                 (session (current-session)))
-                             (when (not session)
-                               (throw 'no-owning-agent "todo: a todo call needs an owning agent's session"))
-                             (append-snapshot! session items)
-                             (make-result 'ok
-                                          #:canonical-value items
-                                          #:content (list (format #f "todo: ~a items" (length items)))))))))
+  "Register the todo tool into R."
+  (register-tool! r 'todo (todo-tool-spec)))
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-tool-todo))
+(define (component-version) "0.1.0")
+
+(define (todo-service cfg)
+  "What a consumer of this component may call: the composition a deployment declares, and the
+   registration a caller wants by hand."
+  (list 'service
+        (cons 'compose compose-todo)
+        (cons 'config cfg)
+        (cons 'register! register-todo-tool!)))
+
+;; registry.md, Which tools this step admits: the row joins the tools component's registry. The
+;; composition is built here, so a document that names this tool without declaring
+;; allowParallelInProgress fails at load rather than running with a default nobody chose.
+(define (todo-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (let ((cfg (compose-todo (if (list? config) config '()))))
+    (ctx-provide ctx 'eutopia-tool-todo (todo-service cfg))
+    (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
+      (when tools
+        ((service-ref tools 'add!) 'todo (todo-tool-spec))))))
