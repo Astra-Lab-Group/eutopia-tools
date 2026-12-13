@@ -10,6 +10,8 @@
 ;;; that is why loading one cannot change the tool set.
 
 (define-module (eutopia tool-skills)
+  #:use-module (eutopia service)
+  #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (ice-9 rdelim)
@@ -19,7 +21,9 @@
             skill-name skill-summary skill-body
             resolve-skill load-skill! skill-injected-body
             filesystem-skill-provider parse-skill-file
-            compose-skills register-skills-tool!))
+            compose-skills register-skills-tool! skill-tool-spec
+            component-provides component-version
+            skill-service skill-effect-body))
 
 (define (arg alist key)
   (let ((p (assq key alist)))
@@ -237,23 +241,58 @@
 (define (skills-directory cfg)
   (cadr (assq 'directory (cdr cfg))))
 
+(define (skill-tool-spec registry)
+  "The tool a model calls: one skill by name, into the calling session."
+  (tool-spec 'skill
+             #:description "Load a skill's body into this session by name."
+             #:parameters '((name . string))
+             #:execute (lambda (arguments signal)
+                         (let ((name (cdr (assq 'name arguments)))
+                               (session (current-session)))
+                           (when (not session)
+                             (throw 'no-owning-agent
+                                    "skill: a skill call needs an owning agent's session"))
+                           (let ((outcome (load-skill! registry name #:session session)))
+                             (make-result 'ok
+                                          #:canonical-value outcome
+                                          #:content (list (format #f "skill: ~a ~a"
+                                                                  name outcome))))))))
+
 (define (register-skills-tool! r registry cache . args)
   "Register the skill tool. The catalogue is read once from the configured directory and registered
    as a provider, so registration order does not decide which skill applies."
   (register-skill-provider! registry 'filesystem
                             (filesystem-skill-provider (skills-directory cache)))
-  (register-tool! r 'skill
-    (tool-spec 'skill
-               #:description "Load a skill's body into this session by name."
-               #:parameters '((name . string))
-               #:execute (lambda (arguments signal)
-                           (let ((name (cdr (assq 'name arguments)))
-                                 (session (current-session)))
-                             (when (not session)
-                               (throw 'no-owning-agent
-                                      "skill: a skill call needs an owning agent's session"))
-                             (let ((outcome (load-skill! registry name #:session session)))
-                               (make-result 'ok
-                                            #:canonical-value outcome
-                                            #:content (list (format #f "skill: ~a ~a"
-                                                                    name outcome)))))))))
+  (register-tool! r 'skill (skill-tool-spec registry)))
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-skill))
+(define (component-version) "0.1.0")
+
+(define (skill-service registry)
+  "What a consumer of this component may call: the catalogue a prompt shows, and the load a tool
+   performs."
+  (list 'service
+        (cons 'registry registry)
+        (cons 'catalogue (lambda () (skill-catalogue registry)))
+        (cons 'load! (lambda (name session) (load-skill! registry name #:session session)))))
+
+;; registry.md, Which tools this step admits: a tool row joins the registry the document's tools
+;; component holds, and the dependency is declared with `(inject tools)`, so that component has
+;; already provided its service when this body runs. A component with no directory declared
+;; provides a catalogue and registers no tool: a deployment with no skills is a fact, not an error.
+(define (skill-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (let* ((settings (if (list? config) config '()))
+         (entry (assq 'directory settings))
+         (registry (make-skill-registry)))
+    (when entry
+      (register-skill-provider! registry 'filesystem
+                                (filesystem-skill-provider (cdr entry))))
+    (ctx-provide ctx 'eutopia-skill (skill-service registry))
+    (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
+      (when (and tools entry)
+        ((service-ref tools 'add!) 'skill (skill-tool-spec registry))))))
