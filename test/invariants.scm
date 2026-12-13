@@ -1272,5 +1272,27 @@
                                            #:say (lambda (m) (set! said (cons m said)))))
          (= 1 (length said)))))
 
+(check-that "registering the skill tool reads the configured directory into the catalogue"
+  (let* ((root (skills-probe-root "skills-tool"))
+         (alpha (string-append root "/alpha"))
+         (r (make-tool-registry))
+         (registry (make-skill-registry)))
+    (catch #t (lambda () (mkdir root)) (lambda args #t))
+    (catch #t (lambda () (mkdir alpha)) (lambda args #t))
+    (call-with-output-file (string-append alpha "/SKILL.md")
+      (lambda (port) (display "---\nname: alpha\nsummary: a summary\n---\nBODY\n" port)))
+    (register-skills-tool! r registry
+                           (compose-skills (list (cons 'directory root))))
+    (let ((catalogue (skill-catalogue registry)))
+      (and (= 1 (length catalogue))
+           (equal? "alpha" (cdr (assq 'name (car catalogue))))
+           (equal? "a summary" (cdr (assq 'summary (car catalogue))))))))
+
+(check-that "a deployment that declares no skills directory is refused, not defaulted"
+  (let ((outcome (catch #t
+                   (lambda () (compose-skills '()))
+                   (lambda (key . args) key))))
+    (equal? outcome 'misc-error)))
+
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))

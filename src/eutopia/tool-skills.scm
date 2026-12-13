@@ -18,7 +18,8 @@
             skill-catalogue catalogue-skills
             skill-name skill-summary skill-body
             resolve-skill load-skill! skill-injected-body
-            filesystem-skill-provider parse-skill-file))
+            filesystem-skill-provider parse-skill-file
+            compose-skills register-skills-tool!))
 
 (define (arg alist key)
   (let ((p (assq key alist)))
@@ -213,3 +214,46 @@
                 (file-exists? file)
                 (parse-skill-file file))))
        (directory-entries directory))))
+
+;; ---------------------------------------------------------------------------
+;; The tool a model calls
+;; ---------------------------------------------------------------------------
+;;
+;; skills.md: a body is injected on demand, and injected once. What the model sees first is the
+;; catalogue — names and summaries — so the tool it calls names one skill and brings its body into
+;; the calling session. Loading the same body twice is what load-skill! already refuses.
+
+(define (compose-skills settings)
+  "The directory a deployment's skills live in. There is no default: a deployment with no skills
+   and one whose directory was forgotten are different facts, and a silent default hides the
+   second behind the first."
+  (let ((p (assq 'directory settings)))
+    (when (not p)
+      (error "skills: directory must be declared; there is no default"))
+    (when (not (string? (cdr p)))
+      (error "skills: directory must be a string, not" (cdr p)))
+    (list 'skills-config (list 'directory (cdr p)))))
+
+(define (skills-directory cfg)
+  (cadr (assq 'directory (cdr cfg))))
+
+(define (register-skills-tool! r registry cache . args)
+  "Register the skill tool. The catalogue is read once from the configured directory and registered
+   as a provider, so registration order does not decide which skill applies."
+  (register-skill-provider! registry 'filesystem
+                            (filesystem-skill-provider (skills-directory cache)))
+  (register-tool! r 'skill
+    (tool-spec 'skill
+               #:description "Load a skill's body into this session by name."
+               #:parameters '((name . string))
+               #:execute (lambda (arguments signal)
+                           (let ((name (cdr (assq 'name arguments)))
+                                 (session (current-session)))
+                             (when (not session)
+                               (throw 'no-owning-agent
+                                      "skill: a skill call needs an owning agent's session"))
+                             (let ((outcome (load-skill! registry name #:session session)))
+                               (make-result 'ok
+                                            #:canonical-value outcome
+                                            #:content (list (format #f "skill: ~a ~a"
+                                                                    name outcome)))))))))
