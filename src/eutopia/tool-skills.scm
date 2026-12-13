@@ -12,11 +12,13 @@
 (define-module (eutopia tool-skills)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
+  #:use-module (ice-9 rdelim)
   #:use-module (eutopia tools)
   #:export (make-skill-registry register-skill-provider! skill-provider
             skill-catalogue catalogue-skills
             skill-name skill-summary skill-body
-            resolve-skill load-skill! skill-injected-body))
+            resolve-skill load-skill! skill-injected-body
+            filesystem-skill-provider parse-skill-file))
 
 (define (arg alist key)
   (let ((p (assq key alist)))
@@ -131,3 +133,83 @@
        (eq? (car entry) 'skill-injection)
        (let ((p (assq 'body (cdr entry))))
          (and p (cdr p)))))
+
+;; ---------------------------------------------------------------------------
+;; A filesystem provider
+;; ---------------------------------------------------------------------------
+;;
+;; skills.md, Providers: "A filesystem provider reads a directory", and a provider that cannot be
+;; reached is "a catalogue that is smaller than expected", not an error that stops the harness.
+;;
+;; The layout is the community's: one directory per skill, holding SKILL.md, whose first block is
+;; front matter naming the skill and summarising it, and whose remainder is the body. What a skill
+;; file contains is the provider's decision, so this is where that decision is written down.
+
+(define (file-lines path)
+  (call-with-input-file path
+    (lambda (port)
+      (let loop ((acc '()))
+        (let ((line (read-line port)))
+          (if (eof-object? line) (reverse acc) (loop (cons line acc))))))))
+
+(define (field-of-line line key)
+  (and (string-prefix? key line)
+       (string-trim-both (substring line (string-length key)))))
+
+(define (lines->text lines)
+  ;; A file's front matter is followed by a blank line; the body starts at the first real one.
+  (let loop ((ls lines))
+    (if (and (pair? ls) (string-null? (string-trim-both (car ls))))
+        (loop (cdr ls))
+        (apply string-append (map (lambda (l) (string-append l "\n")) ls)))))
+
+(define (parse-skill-file path)
+  "The skill PATH holds, or #f when it names none.
+
+   Front matter is optional: a file that opens with a rule of three dashes carries it, and a file
+   that does not is all body."
+  (let* ((lines (file-lines path))
+         (rest (if (and (pair? lines) (string=? (string-trim-both (car lines)) "---"))
+                   (cdr lines) lines)))
+    (let loop ((ls rest) (name #f) (summary #f) (body '()) (front? #t))
+      (cond
+       ((null? ls)
+        (and name (list (cons 'name name)
+                        (cons 'summary (or summary ""))
+                        (cons 'body (lines->text (reverse body))))))
+       ((and front? (string=? (string-trim-both (car ls)) "---"))
+        (loop (cdr ls) name summary body #f))
+       (front?
+        (loop (cdr ls)
+              (or (field-of-line (car ls) "name:") name)
+              (or (field-of-line (car ls) "summary:")
+                  (field-of-line (car ls) "description:")
+                  summary)
+              body #t))
+       (else (loop (cdr ls) name summary (cons (car ls) body) #f))))))
+
+(define (directory-entries dir)
+  (let ((handle (opendir dir)))
+    (let loop ((acc '()))
+      (let ((entry (readdir handle)))
+        (if (eof-object? entry)
+            (begin (closedir handle) (reverse acc))
+            (loop (cons entry acc)))))))
+
+(define* (filesystem-skill-provider directory #:key (say #f))
+  "The skills DIRECTORY holds, one subdirectory per skill.
+
+   A directory that is not there is reported through SAY and yields no skills: a deployment that
+   lost its directory has a smaller catalogue, which it should be able to see, not a harness that
+   refuses to start."
+  (if (not (file-exists? directory))
+      (begin
+        (when say (say (format #f "skills: ~a is not there; the catalogue is smaller" directory)))
+        '())
+      (filter-map
+       (lambda (entry)
+         (let ((file (string-append directory "/" entry "/SKILL.md")))
+           (and (not (member entry '("." "..")))
+                (file-exists? file)
+                (parse-skill-file file))))
+       (directory-entries directory))))

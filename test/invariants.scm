@@ -1241,5 +1241,36 @@
 (check-that "eutopia-tool-credential exports the component contract"
   (component-contract-holds? '(eutopia tool-credential)))
 
+;; ---------------------------------------------------------------------------
+;; skills.md, Providers: a filesystem provider reads a directory, and one that cannot be reached
+;; is a catalogue that is smaller than expected rather than a harness that refuses to start.
+;; ---------------------------------------------------------------------------
+
+(define (skills-probe-root name)
+  (string-append "/tmp/" name "-" (number->string (getpid))))
+
+(check-that "a filesystem provider reads one directory per skill"
+  (let* ((root (skills-probe-root "skills"))
+         (alpha (string-append root "/alpha")))
+    (catch #t (lambda () (mkdir root)) (lambda args #t))
+    (catch #t (lambda () (mkdir alpha)) (lambda args #t))
+    (call-with-output-file (string-append alpha "/SKILL.md")
+      (lambda (port)
+        (display "---\nname: alpha\nsummary: first skill\n---\n\nBODY-LINE\n" port)))
+    (let* ((got (filesystem-skill-provider root))
+           (one (and (pair? got) (car got))))
+      (and (= 1 (length got))
+           (equal? "alpha" (cdr (assq (quote name) one)))
+           (equal? "first skill" (cdr (assq 'summary one)))
+           (string-contains (cdr (assq 'body one)) "BODY-LINE")
+           ;; The blank line after the front matter is not part of the body.
+           (not (string-prefix? "\n" (cdr (assq 'body one))))))))
+
+(check-that "a directory that is not there yields no skills and says so"
+  (let ((said '()))
+    (and (null? (filesystem-skill-provider (skills-probe-root "absent")
+                                           #:say (lambda (m) (set! said (cons m said)))))
+         (= 1 (length said)))))
+
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
