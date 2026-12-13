@@ -10,13 +10,17 @@
 ;;; looking" will believe the wrong one.
 
 (define-module (eutopia tool-search)
+  #:use-module (eutopia service)
+  #:use-module (eutopia cordis)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (ice-9 textual-ports)
   #:use-module (eutopia tools)
   #:export (register-search-tool! grep-call glob-call
             search-result-hits search-result-bound search-result-omitted
-            search-result-path search-result-line))
+            search-result-path search-result-line
+            grep-tool-spec glob-tool-spec
+            component-provides component-version search-service search-effect-body))
 
 (define (arg arguments key)
   (let ((p (assq key arguments)))
@@ -35,26 +39,53 @@
 
 (define *root* ".")
 
+(define (grep-tool-spec)
+  "Find the files whose content matches."
+  (tool-spec
+   'grep
+   #:description "Find the files whose content matches."
+   #:parameters (object (pattern string) (limit integer))
+   #:execute (lambda (arguments signal) (grep-execute arguments))))
+
+(define (glob-tool-spec)
+  "Find the files whose name matches."
+  (tool-spec
+   'glob
+   #:description "Find the files whose name matches."
+   #:parameters (object (pattern string) (limit integer))
+   #:execute (lambda (arguments signal) (glob-execute arguments))))
+
 (define (register-search-tool! r . args)
   "Register grep and glob. The two are separate tools because they answer separate questions."
   (let ((root (or (kw args #:root) *root*)))
     (set! *root* root)
+    (register-tool! r 'grep (grep-tool-spec))
+    (register-tool! r 'glob (glob-tool-spec))))
 
-    (register-tool!
-     r 'grep
-     (tool-spec
-      'grep
-      #:description "Find the files whose content matches."
-      #:parameters (object (pattern string) (limit integer))
-      #:execute (lambda (arguments signal) (grep-execute arguments))))
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
 
-    (register-tool!
-     r 'glob
-     (tool-spec
-      'glob
-      #:description "Find the files whose name matches."
-      #:parameters (object (pattern string) (limit integer))
-      #:execute (lambda (arguments signal) (glob-execute arguments))))))
+(define (component-provides) '(eutopia-tool-search))
+(define (component-version) "0.1.0")
+
+(define (search-service)
+  "What a consumer of this component may call: the two registrations."
+  (list 'service
+        (cons 'register! register-search-tool!)))
+
+;; registry.md, Which tools this step admits: the rows join the tools component's registry. A
+;; deployment that names no root keeps the one this module starts with.
+(define (search-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (let* ((settings (if (list? config) config '()))
+         (entry (assq 'root settings)))
+    (when entry (set! *root* (cdr entry)))
+    (ctx-provide ctx 'eutopia-tool-search (search-service))
+    (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
+      (when tools
+        ((service-ref tools 'add!) 'grep (grep-tool-spec))
+        ((service-ref tools 'add!) 'glob (glob-tool-spec))))))
 
 (define (directory-entries path)
   (if (not (file-exists? path))
