@@ -9,6 +9,7 @@
 (define-module (eutopia tools)
   #:use-module (eutopia service)
   #:use-module (eutopia cordis)
+  #:use-module (eutopia session)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (ice-9 threads)
@@ -337,9 +338,6 @@
   (if (not timeout)
       (catch #t (lambda () (body args signal))
                 (lambda (key . rest)
-                  ;; A programming error is re-raised rather than turned into a result: a
-                  ;; result tells the model something it can act on, and "you called this
-                  ;; without an agent" is not that.
                   (if (eq? key 'no-owning-agent)
                       (apply throw key rest)
                       (make-result 'error #:error-id key))))
@@ -414,15 +412,19 @@
     (let ((executed (execute-tool! r (call-name c) (call-args c) signal #:session session)))
       (when session
         ;; Only the content blocks are recorded; the canonical value is not. Whether the turn
-        ;; concluded is recorded too, because the loop's next move depends on it.
+        ;; concluded is recorded too, because the loop's next move depends on it. The record
+        ;; keeps every entry in order, and appending is the operation that does it — a record
+        ;; is not a vector with a list at index one.
         (let ((result (call-result executed)))
-          (vector-set! session 1
-                       (cons (list (cons 'content (rfield result 'content))
-                                   (cons 'canonical-value #f)
-                                   (if (rfield result 'concludes-turn)
-                                       (cons 'concluded #t)
-                                       (cons 'concluded #f)))
-                             (vector-ref session 1)))))
+          (session-append session
+                          (session-entry
+                           (list 'kind 'tool-result)
+                           (list 'content
+                                 (list (cons 'content (rfield result 'content))
+                                       (cons 'canonical-value #f)
+                                       (if (rfield result 'concludes-turn)
+                                           (cons 'concluded #t)
+                                           (cons 'concluded #f))))))))
       executed)))
 
 (define (call-path c)
@@ -443,7 +445,8 @@
 ;; batch promises: every call answers, in the order it was given.
 (define (settle-one r c signal session)
   (catch #t
-    (lambda () (run-one r c signal #:session session))
+    (lambda ()
+      (run-one r c signal #:session session))
     (lambda (key . args)
       ;; The model gets a result it can read, and the operator still gets the trace: an error
       ;; swallowed by a worker thread is invisible from both sides otherwise.
@@ -541,7 +544,12 @@
         (cons 'run
               (lambda (calls record)
                 ;; The record is the loop's; this component settles calls and reports outcomes.
-                (run-batch registry calls #f)))))
+                ;; It is also the session a body acts for: run-one clears the dynamic session
+                ;; before every call and restores it from this argument, so a body that records
+                ;; something — a todo snapshot, a skill injection — sees the calling agent's
+                ;; session. Passing the calls on without it left every such body to conclude
+                ;; that nobody was asking.
+                (run-batch registry calls #f #:session record)))))
 
 (define (tools-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."

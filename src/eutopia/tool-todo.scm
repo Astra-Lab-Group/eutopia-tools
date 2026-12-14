@@ -9,6 +9,7 @@
 (define-module (eutopia tool-todo)
   #:use-module (eutopia service)
   #:use-module (eutopia cordis)
+  #:use-module (eutopia session)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (eutopia tools)
@@ -51,16 +52,19 @@
 ;; wrote because the session holds snapshots and the last one wins.
 (define (todo-snapshot-of session)
   "The last snapshot written, or #f. A snapshot is the entry's `todo` field."
-  (let loop ((entries (session-raw-entries session)))
+  ;; The record keeps entries in the order they were written, so the last one is at the end:
+  ;; walking from the newest keeps the name true and the answer the contract's, which is that
+  ;; the last write wins.
+  (let loop ((entries (reverse (session-raw-entries session))))
     (cond ((null? entries) #f)
-          ((assq 'todo (car entries))
-           (let ((p (assq 'todo (car entries))))
+          ((assq 'todo (entry-content-of (car entries)))
+           (let ((p (assq 'todo (entry-content-of (car entries)))))
              (cdr p)))
           (else (loop (cdr entries))))))
 
-;; The session fixture is a vector; reading it here keeps the tool independent of how a session
-;; is implemented beyond carrying entries.
-(define (session-raw-entries session) (vector-ref session 1))
+;; The session is a record, and reading its entries here keeps the tool independent of how a
+;; session is carried beyond carrying entries.
+(define (session-raw-entries session) (record-entries-of session))
 
 (define (todo-list session)
   "The list as last written. A snapshot is `(list . items)`."
@@ -73,8 +77,9 @@
 (define (append-snapshot! session items)
   ;; A later call replaces what an earlier one wrote because the session holds snapshots and the
   ;; last one wins; there is no add, no remove and no reorder.
-  (vector-set! session 1
-               (cons (list (cons 'todo (cons 'list items))) (vector-ref session 1)))
+  (session-append session
+                  (session-entry (list 'kind 'todo)
+                                 (list 'content (list (cons 'todo (cons 'list items))))))
   #t)
 
 ;; ---------------------------------------------------------------------------

@@ -12,7 +12,8 @@
 
 (use-modules (srfi srfi-1)
              (ice-9 format)
-             (eutopia test-helpers))
+             (eutopia test-helpers)
+             (eutopia session))
 
 ;;; The modules under test. An implementation provides them.
 (use-modules (eutopia tools)
@@ -22,7 +23,7 @@
              (eutopia tool-terminal)
              (eutopia tool-search)
              (eutopia tool-web)
-             (eutopia tool-skills)
+             (eutopia skill)
              (eutopia tool-credential)
              (eutopia tool-subagent))
 
@@ -1298,7 +1299,7 @@
   (let* ((root (skills-probe-root "skills-load"))
          (alpha (string-append root "/alpha"))
          (registry (make-skill-registry))
-         (session (vector 'session '())))
+         (session (session-open)))
     (catch #t (lambda () (mkdir root)) (lambda args #t))
     (catch #t (lambda () (mkdir alpha)) (lambda args #t))
     (call-with-output-file (string-append alpha "/SKILL.md")
@@ -1306,7 +1307,7 @@
     (register-skill-provider! registry 'filesystem (filesystem-skill-provider root))
     (and (eq? 'loaded (load-skill! registry "alpha" #:session session))
          (eq? 'already-loaded (load-skill! registry "alpha" #:session session))
-         (and (find skill-injected-body (vector-ref session 1)) #t))))
+         (and (find skill-injected-body (session-entries session)) #t))))
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
