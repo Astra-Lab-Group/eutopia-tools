@@ -14,9 +14,10 @@
   #:use-module (ice-9 threads)
   #:use-module (ice-9 textual-ports)
   #:use-module (eutopia tools)
-  #:use-module (eutopia tool-skills)
+  #:use-module (eutopia session)
+  #:use-module (eutopia skill)
   #:export (make-test-signal
-            make-test-session session-entries
+            make-test-session
             make-test-agent make-test-model-selection
             make-test-policy make-test-approval
             make-test-gate gate-arrive! gate-wait!
@@ -43,11 +44,8 @@
 ;; ---------------------------------------------------------------------------
 
 (define (make-test-session)
-  (vector 'test-session '() #f))
+  (session-open))
 
-(define (session-entries session)
-  "The entries recorded, oldest first."
-  (reverse (vector-ref session 1)))
 
 ;; ---------------------------------------------------------------------------
 ;; An agent and the model selection it runs under
@@ -168,19 +166,25 @@
     #t))
 
 (define (entry-canonical-value entry)
-  (let ((p (assq 'canonical-value entry)))
+  (let ((p (assq 'canonical-value (if (entry? entry)
+                                      (entry-content-of entry)
+                                      entry))))
     (and p (cdr p))))
 
 (define (entry-content entry)
-  (let ((p (assq 'content entry)))
+  (let ((p (assq 'content (if (entry? entry)
+                              (entry-content-of entry)
+                              entry))))
     (and p (cdr p))))
 
 (define (loop-asks-again? session)
   "Whether the loop would ask the model again after this step. A result that concludes the turn
    leaves the loop finished; anything else leaves it asking."
-  (let ((entries (vector-ref session 1)))
+  (let ((entries (record-entries-of session)))
     (and (pair? entries)
-         (let ((p (assq 'concluded (car entries))))
+         (let ((p (assq 'concluded (if (entry? (car entries))
+                                       (entry-content-of (car entries))
+                                       (car entries)))))
            ;; No entry at all means no step concluded.
            (not (and p (cdr p)))))))
 
@@ -197,11 +201,14 @@
 
 (define (wait-entry? entry)
   "Whether a recorded entry is a question that was left open."
-  (and (pair? entry) (eq? (car entry) 'wait-entry)))
+  (or (and (entry? entry) (eq? (entry-kind-of entry) 'wait-entry))
+      (and (pair? entry) (eq? (car entry) 'wait-entry))))
 
 (define (wait-entry-call-id entry)
   "The call a recorded wait belongs to. The field is a pair, so its value is the cdr."
-  (let ((p (assq 'call-id (cdr entry))))
+  (let ((p (assq 'call-id (if (entry? entry)
+                              (entry-content-of entry)
+                              (cdr entry)))))
     (and p (cdr p))))
 
 (define (policy-applied policy)

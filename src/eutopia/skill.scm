@@ -1,4 +1,4 @@
-;;; eutopia-tool-skills — a catalogue, and a body loaded only when asked for.
+;;; eutopia-skill — a catalogue, and a body loaded only when asked for.
 ;;;
 ;;; Written from docs/reference/skills.md.
 ;;;
@@ -9,9 +9,10 @@
 ;;; A skill grants nothing. It is text the model reads; it does not widen what it may call, and
 ;;; that is why loading one cannot change the tool set.
 
-(define-module (eutopia tool-skills)
+(define-module (eutopia skill)
   #:use-module (eutopia service)
   #:use-module (eutopia cordis)
+  #:use-module (eutopia session)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (ice-9 rdelim)
@@ -121,22 +122,23 @@
       (let ((body (skill-body entry)))
         (when session
           (let ((already (find (lambda (e) (equal? (skill-injected-body e) body))
-                               (reverse (vector-ref session 1)))))
+                               (reverse (session-entries session)))))
             (if already
                 'already-loaded
                 (begin
-                  (vector-set! session 1
-                               (cons (cons 'skill-injection
-                                           (list (cons 'name name) (cons 'body body)))
-                                     (vector-ref session 1)))
+                  (session-append session
+                                  (session-entry
+                                   (list 'kind 'skill-injection)
+                                   (list 'content
+                                         (list (cons 'name name) (cons 'body body)))))
                   'loaded))))))))
 
 (define (skill-injected-body entry)
   "The body an entry injected, when it is a skill injection. The body is a pair's cdr, not a
    one-element list's cadr: the injection is built with cons."
-  (and (pair? entry)
-       (eq? (car entry) 'skill-injection)
-       (let ((p (assq 'body (cdr entry))))
+  (and (entry? entry)
+       (eq? (entry-kind-of entry) 'skill-injection)
+       (let ((p (assq 'body (entry-content-of entry))))
          (and p (cdr p)))))
 
 ;; ---------------------------------------------------------------------------
@@ -227,6 +229,12 @@
 ;; catalogue — names and summaries — so the tool it calls names one skill and brings its body into
 ;; the calling session. Loading the same body twice is what load-skill! already refuses.
 
+;; A config entry is written `(directory "…")` in a document and built as a pair by a caller that
+;; assembles one by hand, so the value is the cdr, or that cdr's only element when it wrapped.
+(define (config-value entry)
+  (let ((v (cdr entry)))
+    (if (and (list? v) (null? (cdr v))) (car v) v)))
+
 (define (compose-skills settings)
   "The directory a deployment's skills live in. There is no default: a deployment with no skills
    and one whose directory was forgotten are different facts, and a silent default hides the
@@ -236,7 +244,7 @@
       (error "skills: directory must be declared; there is no default"))
     (when (not (string? (cdr p)))
       (error "skills: directory must be a string, not" (cdr p)))
-    (list 'skills-config (list 'directory (cdr p)))))
+    (list 'skills-config (list 'directory (config-value p)))))
 
 (define (skills-directory cfg)
   (cadr (assq 'directory (cdr cfg))))
@@ -291,7 +299,7 @@
          (registry (make-skill-registry)))
     (when entry
       (register-skill-provider! registry 'filesystem
-                                (filesystem-skill-provider (cdr entry))))
+                                (filesystem-skill-provider (config-value entry))))
     (ctx-provide ctx 'eutopia-skill (skill-service registry))
     (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
       (when (and tools entry)

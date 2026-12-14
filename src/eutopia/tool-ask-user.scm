@@ -9,6 +9,7 @@
 (define-module (eutopia tool-ask-user)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
+  #:use-module (eutopia session)
   #:export (ask-once
             answer? skip? wait? failure?
             question-closed? answer-later!
@@ -86,11 +87,17 @@
   "Whether an entry is an answer. The two record-keeping spellings are both answer entries:
    `entry` is what an answer carries for one question, `answer-entry` is what a session records
    when a waited question is later answered."
-  (and (pair? x) (memq (car x) '(entry answer-entry))))
+  ;; An answer carries `entry` as a field of its own value; a session records `answer-entry`
+  ;; as the kind of an entry. Both are answers to a question, and a reader must recognise
+  ;; either without the caller saying which one it holds.
+  (or (and (entry? x) (eq? (entry-kind-of x) 'answer-entry))
+      (and (pair? x) (memq (car x) '(entry answer-entry)))))
 
 (define (answer-entry-answers-to entry)
   "The call an answer entry answers. The field is a pair, so its value is the cdr."
-  (let ((p (assq 'answers-to (cdr entry))))
+  (let ((p (assq 'answers-to (if (entry? entry)
+                                  (entry-content-of entry)
+                                  (cdr entry)))))
     (and p (cdr p))))
 
 ;; ---------------------------------------------------------------------------
@@ -120,9 +127,10 @@
           ;; the same call. The wait is recorded as an entry: a later answer is a second one.
           (let ((w (make-wait *call-counter* (list question))))
             (when session
-              (vector-set! session 1
-                           (cons (cons 'wait-entry (list (cons 'call-id (vector-ref w 1))))
-                                 (vector-ref session 1))))
+              (session-append session
+                              (session-entry
+                               (list 'kind 'wait-entry)
+                               (list 'content (list (cons 'call-id (vector-ref w 1)))))))
             w))
          ((eq? outcome 'no-answer) (make-failure 'nobody-to-ask))
          (else (make-answer (list (list 'entry
@@ -155,9 +163,10 @@
     ;; A wait is one entry in the record, and the answer that closes it is another: a later
     ;; reader can see that the question was open and then closed.
     (when session
-      (vector-set! session 1
-                   (cons (cons 'answer-entry (list (cons 'answers-to (vector-ref asked 1))))
-                         (vector-ref session 1))))
+      (session-append session
+                      (session-entry
+                       (list 'kind 'answer-entry)
+                       (list 'content (list (cons 'answers-to (vector-ref asked 1)))))))
     (vector-set! asked 0 'answer)
     (vector-set! asked 1 (and (answer? answer) (vector-ref answer 1)))
     asked))
