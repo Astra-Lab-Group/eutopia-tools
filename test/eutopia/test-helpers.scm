@@ -23,8 +23,8 @@
             make-test-gate gate-arrive! gate-wait!
             make-test-provider
             make-test-file make-test-file-of-lines test-file-content
-            test-file-append! entry-canonical-value entry-content
-            loop-asks-again? approval-outcome question-call-id
+            test-file-append! entry-content
+            approval-outcome question-call-id
             wait-entry? wait-entry-call-id policy-applied
             make-test-workspace fresh-skill-registry
             agent-name agent-role agent-has-identity-of-own? tool-registered-in?))
@@ -165,28 +165,11 @@
     (close-port port)
     #t))
 
-(define (entry-canonical-value entry)
-  (let ((p (assq 'canonical-value (if (entry? entry)
-                                      (entry-content-of entry)
-                                      entry))))
-    (and p (cdr p))))
-
 (define (entry-content entry)
   (let ((p (assq 'content (if (entry? entry)
                               (entry-content-of entry)
                               entry))))
     (and p (cdr p))))
-
-(define (loop-asks-again? session)
-  "Whether the loop would ask the model again after this step. A result that concludes the turn
-   leaves the loop finished; anything else leaves it asking."
-  (let ((entries (record-entries-of session)))
-    (and (pair? entries)
-         (let ((p (assq 'concluded (if (entry? (car entries))
-                                       (entry-content-of (car entries))
-                                       (car entries)))))
-           ;; No entry at all means no step concluded.
-           (not (and p (cdr p)))))))
 
 (define (approval-outcome approval)
   "What a policy decided. A skip must leave this unchanged."
