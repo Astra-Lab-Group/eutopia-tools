@@ -52,7 +52,7 @@ in a state no one wrote, and the model has no way to know which three.
 
 | Not this tool's | Whose |
 |:--|:--|
-| Deciding what "inside the workspace" means | `eutopia-sandbox-policy` |
+| Deciding what "inside the workspace" means | `eutopia-sandbox` |
 | Confining a path | The policy, enforced by the sandbox |
 | Whether a write is allowed | `eutopia-permission` |
 | Finding files | `eutopia-tool-search` |
