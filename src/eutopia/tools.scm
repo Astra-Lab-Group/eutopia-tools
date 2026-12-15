@@ -492,7 +492,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-tools))
-(define (component-version) "0.1.0")
+(define (component-version) "0.1.1")
 
 ;; The registry belongs to the component instance, not to a caller: a document names this
 ;; component, and every tool row in that document registers into the one registry this instance

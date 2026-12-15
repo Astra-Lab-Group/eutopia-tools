@@ -237,7 +237,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-tool-fs))
-(define (component-version) "0.1.0")
+(define (component-version) "0.1.1")
 
 (define (tool-fs-service)
   "What a consumer of this component may call: the four registrations."

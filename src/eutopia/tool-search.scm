@@ -67,7 +67,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-tool-search))
-(define (component-version) "0.1.0")
+(define (component-version) "0.1.1")
 
 (define (tool-search-service)
   "What a consumer of this component may call: the two registrations."

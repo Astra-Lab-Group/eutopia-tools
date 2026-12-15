@@ -117,7 +117,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-tool-todo))
-(define (component-version) "0.1.0")
+(define (component-version) "0.1.1")
 
 (define (tool-todo-service cfg)
   "What a consumer of this component may call: the composition a deployment declares, and the

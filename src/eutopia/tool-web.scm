@@ -170,7 +170,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-tool-web))
-(define (component-version) "0.1.0")
+(define (component-version) "0.1.1")
 
 (define (tool-web-service)
   (list 'service
