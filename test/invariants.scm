@@ -1203,19 +1203,39 @@
     (module-for-each (lambda (sym var) (set! out (cons sym out))) iface)
     out))
 
+;; assembly.md §What a component is: the three exports, and the body is named after the
+;; component — `eutopia-tool-web` is `tool-web-effect-body`, not `web-effect-body`. The body
+;; name is derived here the same way assembly derives it, so a module that names its body
+;; after its own file rather than its component fails this check.
+(define (component-local name)
+  (let* ((parts (string-split (symbol->string name) #\-))
+         (local (if (and (pair? parts) (string=? (car parts) "eutopia"))
+                    (cdr parts)
+                    parts)))
+    (string-join local "-")))
+
+(define (component-body-name name)
+  (string->symbol (string-append (component-local name) "-effect-body")))
+
 (define (component-contract-holds? module)
-  (let ((iface (module-export-list module)))
+  (let* ((iface (module-export-list module))
+         (provides (let ((v (module-variable (resolve-interface module) 'component-provides)))
+                     (and v (variable-bound? v) ((variable-ref v))))))
     (and (if (memq 'component-provides iface) #t #f)
-         (if (memq 'component-version iface) #t #f))))
+         (if (memq 'component-version iface) #t #f)
+         (and (list? provides)
+              (pair? provides)
+              (every (lambda (name) (if (memq (component-body-name name) iface) #t #f))
+                     provides)))))
 
 (check-that "eutopia-tools exports the component contract"
   (component-contract-holds? '(eutopia tools)))
 
-(check-that "eutopia-tool-terminal exports the component contract"
-  (component-contract-holds? '(eutopia tool-terminal)))
-
-(check-that "eutopia-tool-credential exports the component contract"
-  (component-contract-holds? '(eutopia tool-credential)))
+(check-that "every tool component exports the contract, body named after the component"
+  (every (lambda (m) (component-contract-holds? m))
+         '((eutopia tool-terminal) (eutopia tool-credential) (eutopia tool-web)
+           (eutopia tool-files) (eutopia tool-search) (eutopia tool-todo)
+           (eutopia tool-subagent) (eutopia skill))))
 
 ;; ---------------------------------------------------------------------------
 ;; skills.md, Providers: a filesystem provider reads a directory, and one that cannot be reached

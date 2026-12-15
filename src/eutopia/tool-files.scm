@@ -18,7 +18,7 @@
             result-file-size result-window-reached-end? result-lines
             read-file-lines count-occurrences
             read-tool-spec write-tool-spec edit-tool-spec patch-tool-spec
-            component-provides component-version fs-service fs-effect-body))
+            component-provides component-version tool-fs-service tool-fs-effect-body))
 
 ;; ---------------------------------------------------------------------------
 ;; Small helpers
@@ -239,7 +239,7 @@
 (define (component-provides) '(eutopia-tool-fs))
 (define (component-version) "0.1.0")
 
-(define (fs-service)
+(define (tool-fs-service)
   "What a consumer of this component may call: the four registrations."
   (list 'service
         (cons 'register! register-fs-tool!)))
@@ -247,9 +247,9 @@
 ;; registry.md, Which tools this step admits: the rows join the tools component's registry. Four
 ;; rows rather than one tool with a mode, because reading, writing, replacing one string and
 ;; applying a set are questions a caller asks separately.
-(define (fs-effect-body ctx config)
+(define (tool-fs-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
-  (ctx-provide ctx 'eutopia-tool-fs (fs-service))
+  (ctx-provide ctx 'eutopia-tool-fs (tool-fs-service))
   (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
     (when tools
       ((service-ref tools 'add!) 'read (read-tool-spec))

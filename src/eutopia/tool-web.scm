@@ -20,7 +20,7 @@
             fetch-result-final-url fetch-result-content-type
             search-results-declared-count
             web-fetch-tool-spec web-search-tool-spec
-            component-provides component-version web-service web-effect-body))
+            component-provides component-version tool-web-service tool-web-effect-body))
 
 (define (arg arguments key)
   (let ((p (assq key arguments)))
@@ -172,21 +172,21 @@
 (define (component-provides) '(eutopia-tool-web))
 (define (component-version) "0.1.0")
 
-(define (web-service)
+(define (tool-web-service)
   (list 'service
         (cons 'register! register-web-tool!)))
 
 ;; registry.md, Which tools this step admits: the rows join the tools component's registry. A
 ;; deployment with no provider still registers both tools; each answers with the structured error
 ;; that says the provider is missing, which is what the registration promised.
-(define (web-effect-body ctx config)
+(define (tool-web-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
   (let* ((settings (if (list? config) config '()))
          (provider-entry (assq 'provider settings))
          (credential-entry (assq 'credential settings))
          (provider (and provider-entry (cdr provider-entry)))
          (credential (and credential-entry (cdr credential-entry))))
-    (ctx-provide ctx 'eutopia-tool-web (web-service))
+    (ctx-provide ctx 'eutopia-tool-web (tool-web-service))
     (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
       (when tools
         ((service-ref tools 'add!) 'web_fetch (web-fetch-tool-spec provider credential))

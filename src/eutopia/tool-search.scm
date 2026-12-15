@@ -20,7 +20,7 @@
             search-result-hits search-result-bound search-result-omitted
             search-result-path search-result-line
             grep-tool-spec glob-tool-spec
-            component-provides component-version search-service search-effect-body))
+            component-provides component-version tool-search-service tool-search-effect-body))
 
 (define (arg arguments key)
   (let ((p (assq key arguments)))
@@ -69,19 +69,19 @@
 (define (component-provides) '(eutopia-tool-search))
 (define (component-version) "0.1.0")
 
-(define (search-service)
+(define (tool-search-service)
   "What a consumer of this component may call: the two registrations."
   (list 'service
         (cons 'register! register-search-tool!)))
 
 ;; registry.md, Which tools this step admits: the rows join the tools component's registry. A
 ;; deployment that names no root keeps the one this module starts with.
-(define (search-effect-body ctx config)
+(define (tool-search-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
   (let* ((settings (if (list? config) config '()))
          (entry (assq 'root settings)))
     (when entry (set! *root* (cdr entry)))
-    (ctx-provide ctx 'eutopia-tool-search (search-service))
+    (ctx-provide ctx 'eutopia-tool-search (tool-search-service))
     (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
       (when tools
         ((service-ref tools 'add!) 'grep (grep-tool-spec))
