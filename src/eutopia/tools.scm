@@ -409,23 +409,12 @@
     ;; The session reaches a body through dynamic state; it is cleared after every call so a
     ;; call without a session cannot see the previous one's.
     (set! *current-session* #f)
-    (let ((executed (execute-tool! r (call-name c) (call-args c) signal #:session session)))
-      (when session
-        ;; Only the content blocks are recorded; the canonical value is not. Whether the turn
-        ;; concluded is recorded too, because the loop's next move depends on it. The record
-        ;; keeps every entry in order, and appending is the operation that does it — a record
-        ;; is not a vector with a list at index one.
-        (let ((result (call-result executed)))
-          (session-append session
-                          (session-entry
-                           (list 'kind 'tool-result)
-                           (list 'content
-                                 (list (cons 'content (rfield result 'content))
-                                       (cons 'canonical-value #f)
-                                       (if (rfield result 'concludes-turn)
-                                           (cons 'concluded #t)
-                                           (cons 'concluded #f))))))))
-      executed)))
+    ;; The session travels so a body that records something — a todo snapshot, a question —
+    ;; sees the agent it is acting for. The entry a call leaves in the record is the loop's:
+    ;; session.md §Record entries fixes its shape (the call's identifier, the tool's name and
+    ;; the text reported), and a second entry written here would be one the projection reads
+    ;; first and cannot attach to its call.
+    (execute-tool! r (call-name c) (call-args c) signal #:session session)))
 
 (define (call-path c)
   "The path a call writes, when it names one.

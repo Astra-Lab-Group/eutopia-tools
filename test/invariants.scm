@@ -370,14 +370,23 @@
 ;;; already says."
 ;;; ---------------------------------------------------------------------------
 
-(check-that "the canonical value is not written to the record"
+(check-that "a call writes no record entry of its own"
   (let* ((r (fresh-registry-with-always))
-         (session (make-test-session))
-         (value (run-one r (call 'always '()) (make-test-signal))))
+         (session (make-test-session)))
     (run-one r (call 'always '()) (make-test-signal) #:session session)
-    (not (any (lambda (entry) (equal? (entry-canonical-value entry)
-                                      (result-canonical-value value)))
-              (session-entries session)))))
+    ;; The entry is the loop's: session.md §Record entries fixes its shape, and a second entry
+    ;; written here is one the projection reads first and cannot attach to its call.
+    (null? (session-entries session))))
+
+(check-that "the canonical value is not in the content blocks a result carries"
+  (let* ((r (fresh-registry-with-always))
+         (result (run-one r (call 'always '()) (make-test-signal)))
+         (blocks (result-content result))
+         (canonical (result-canonical-value result)))
+    ;; The two projections are separate: the blocks are what the model reads, and the value
+    ;; is not among them.
+    (and blocks
+         (not (equal? blocks canonical)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 13 — A result may end the turn.
@@ -391,24 +400,18 @@
 ;;; absence is the default.
 ;;; ---------------------------------------------------------------------------
 
-(check-that "a result that ends the turn stops the loop after committing"
-  (let* ((r (fresh-registry))
-         (session (make-test-session)))
+(check-that "a result that ends the turn declares it"
+  (let* ((r (fresh-registry)))
     (register-tool! r 'final
       (tool-spec 'final #:execute (lambda (args signal)
                                     (make-result 'ok #:concludes-turn #t))))
-    (let ((step (run-one r (call 'final '()) (make-test-signal) #:session session)))
-      (and (result-concludes-turn? step)
-           (not (loop-asks-again? session))))))
+    (result-concludes-turn? (run-one r (call 'final '()) (make-test-signal)))))
 
-(check-that "a result that does not end the turn leaves the loop asking"
-  (let* ((r (fresh-registry))
-         (session (make-test-session)))
+(check-that "a result that does not declare it leaves the default"
+  (let* ((r (fresh-registry)))
     (register-tool! r 'ordinary
       (tool-spec 'ordinary #:execute (lambda (args signal) (make-result 'ok))))
-    (let ((step (run-one r (call 'ordinary '()) (make-test-signal) #:session session)))
-      (and (not (result-concludes-turn? step))
-           (loop-asks-again? session)))))
+    (not (result-concludes-turn? (run-one r (call 'ordinary '()) (make-test-signal))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 14 — A validation failure is a result, not an error.

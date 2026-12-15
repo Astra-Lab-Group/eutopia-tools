@@ -154,6 +154,11 @@ file that a later turn reads as complete.
 **The value is execution-local.** It is the shape a caller needs and nothing reads it later, so
 recording it would duplicate what the content already says.
 
+**The record entry is the loop's.** A call contributes its content; the loop writes the entry, in
+the shape [Session](https://github.com/Astra-Lab-Group/eutopia/blob/master/docs/reference/session.md)
+§Record entries fixes — the call's identifier, the tool's name and the text reported. An entry the
+registry appended itself is one the projection meets first and cannot attach to its call.
+
 **A result may end the turn.** A tool that answers the question the task was waiting on says so,
 and the loop commits the batch instead of asking the model again.
 
