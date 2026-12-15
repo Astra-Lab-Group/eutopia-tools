@@ -68,18 +68,20 @@
                                          (cons 'stderr stderr))
                  #:content (list stdout))))
 
-(define (confined-spawn sandbox workspace)
+(define (confined-spawn sandbox workspace-service workspace)
   "A spawn that resolves the session's policy and hands the start to SANDBOX.
 
-   SESSION's current mode is folded by the sandbox; the workspace is the root
-   `workspace-write` may write under. `start` takes a resolved policy and a start request; a
-   constraint the backend cannot establish raises, and that refusal is a result the model
-   reads rather than a run.
+   SESSION's current mode is folded by the sandbox, and its workspace root comes from the
+   workspace component when the session is bound to one, else the configured fallback.
+   `start` takes a resolved policy and a start request; a constraint the backend cannot
+   establish raises, and that refusal is a result the model reads rather than a run.
    The command is passed to `/bin/sh -c` inside the confined process, whole."
   (lambda (command signal)
     (let* ((session (current-session))
            (policy ((service-ref sandbox 'resolve)
-                    (list 'session session) (list 'workspace workspace)))
+                    (list 'session session)
+                    (list 'workspace-service workspace-service)
+                    (list 'workspace workspace)))
            (handle ((service-ref sandbox 'start)
                     (list 'program "/bin/sh")
                     (list 'arguments (list "-c" command))
@@ -168,9 +170,10 @@
    one that runs unconfined."
   (ctx-provide ctx 'eutopia-tool-terminal (tool-terminal-service))
   (let* ((sandbox (ctx-ref/unchecked ctx 'eutopia-sandbox #f))
+         (workspace-service (ctx-ref/unchecked ctx 'eutopia-workspace #f))
          (workspace (workspace-of-config config))
          (spawn (if sandbox
-                    (confined-spawn sandbox workspace)
+                    (confined-spawn sandbox workspace-service workspace)
                     (lambda (command signal)
                       (make-result 'error #:error-id 'confinement-unavailable
                                    #:reason "no sandbox component is loaded: a command is not run unconfined")))))
