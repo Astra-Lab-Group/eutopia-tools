@@ -45,12 +45,17 @@
          (session (current-session))
          (child ((service-ref subagent 'start) provider task
                  #:session session #:tools tools))
-         (result ((service-ref subagent 'await) child)))
-    (list 'subagent-result
-          (list 'child-id (result-field result 'id))
-          (list 'status (result-field result 'status))
-          (list 'answer (result-field result 'answer))
-          (list 'unresolved-question (result-field result 'unresolved-question)))))
+         (result ((service-ref subagent 'await) child))
+         (answer (result-field result 'answer)))
+    (make-result 'ok
+                 #:canonical-value
+                 (list 'subagent-result
+                       (list 'child-id (result-field result 'id))
+                       (list 'status (result-field result 'status))
+                       (list 'answer answer)
+                       (list 'unresolved-question (result-field result 'unresolved-question)))
+                 ;; The answer is what the model reads.
+                 #:content (list (if (string? answer) answer "")))))
 
 (define (subagent-result? x) (and (pair? x) (eq? (car x) 'subagent-result)))
 (define (subagent-result-child-id x) (result-field x 'child-id))
