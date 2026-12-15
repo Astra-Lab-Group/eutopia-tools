@@ -5,6 +5,12 @@
 ;;; "The string is interpreted *inside* a confined process, not by the harness", and the harness
 ;;; passes it whole: no one parses it, no one splits it, no one rewrites it. The confinement is
 ;;; unconditional — no argument widens it.
+;;;
+;;; The confinement is `eutopia-sandbox`'s: this component resolves the session's policy through
+;;; `eutopia-sandbox-policy` and hands the start to `eutopia-sandbox`. A deployment that loads
+;;; this tool without those two components has no confinement, and the tool refuses to run
+;;; rather than running unconfined: "could not be confined" and "ran anyway" are never the same
+;;; outcome.
 
 (define-module (eutopia tool-terminal)
   #:use-module (eutopia service)
@@ -63,6 +69,37 @@
                                          (cons 'stderr stderr))
                  #:content (list stdout))))
 
+(define (confined-spawn sandbox-policy sandbox workspace)
+  "A spawn that resolves the session's policy and hands the start to SANDBOX.
+
+   SESSION's current mode is folded by the policy component; the workspace is the root
+   `workspace-write` may write under. `sandbox-start` takes a resolved policy and a start
+   request; a constraint the backend cannot establish raises, and that refusal is a result the
+   model reads rather than a run.
+   The command is passed to `/bin/sh -c` inside the confined process, whole."
+  (lambda (command signal)
+    (let* ((session (current-session))
+           (policy (when sandbox-policy
+                     ((service-ref sandbox-policy 'resolve)
+                      (list 'session session) (list 'workspace workspace))))
+           (handle ((service-ref sandbox 'start)
+                    (list 'program "/bin/sh")
+                    (list 'arguments (list "-c" command))
+                    (list 'working-directory workspace)
+                    (list 'policy policy)))
+           (status ((service-ref sandbox 'wait) handle))
+           (code (let ((p (assq 'code status))) (and p (cdr p))))
+           (stdout (let ((p (assq 'output status))) (and p (cdr p))))
+           (stderr (let ((p (assq 'error-output status))) (and p (cdr p)))))
+      (make-result 'ok
+                   #:exit-code (or code 1)
+                   #:stdout (or stdout "")
+                   #:stderr (or stderr "")
+                   #:canonical-value (list (cons 'exit-code (or code 1))
+                                           (cons 'stdout (or stdout ""))
+                                           (cons 'stderr (or stderr "")))
+                   #:content (list (or stdout ""))))))
+
 ;; ---------------------------------------------------------------------------
 ;; Registration
 ;; ---------------------------------------------------------------------------
@@ -117,15 +154,32 @@
         (cons 'call terminal-call)
         (cons 'register! register-terminal-tool!)))
 
-(define (tool-terminal-effect-body ctx config)
-  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+(define (workspace-of-config config)
+  "The workspace root a deployment names for this tool, or the current directory. The
+   workspace component is the place a session's root is recorded; this is the fallback a
+   document that names none reaches."
+  (let ((p (and (list? config) (assq 'workspace config))))
+    (if (and p (string? (cadr p))) (cadr p) (getcwd))))
 
+(define (tool-terminal-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`.
+
+   The confinement is read from the context by key: `eutopia-sandbox-policy` resolves the
+   session's policy and `eutopia-sandbox` establishes it. A deployment that loaded neither has
+   no confinement, and this body registers a terminal that refuses every command rather than
+   one that runs unconfined."
   (ctx-provide ctx 'eutopia-tool-terminal (tool-terminal-service))
-  ;; registry.md §Which tools this step admits: a tool row joins the registry the document's
-  ;; tools component holds. The document declares the dependency — `(inject (tools))` — so the
-  ;; tools component has already provided its service when this body runs, and the row registers
-  ;; itself rather than being named a second place.
-  (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
-    (when tools
-      ((service-ref tools 'add!) 'terminal (terminal-tool-spec)))))
+  (let* ((sandbox (ctx-ref/unchecked ctx 'eutopia-sandbox #f))
+         (policy (ctx-ref/unchecked ctx 'eutopia-sandbox-policy #f))
+         (workspace (workspace-of-config config))
+         (spawn (if (and sandbox policy)
+                    (confined-spawn policy sandbox workspace)
+                    (lambda (command signal)
+                      (make-result 'error #:error-id 'confinement-unavailable
+                                   #:reason "no sandbox component is loaded: a command is not run unconfined")))))
+    ;; registry.md §Which tools this step admits: a tool row joins the registry the document's
+    ;; tools component holds.
+    (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
+      (when tools
+        ((service-ref tools 'add!) 'terminal (terminal-tool-spec #:spawn spawn))))))
 
