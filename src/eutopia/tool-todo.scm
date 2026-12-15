@@ -16,7 +16,7 @@
   #:export (compose-todo register-todo-tool! todo-call
             todo-list todo-snapshot-of todo-tool-spec
             component-provides component-version
-            todo-service todo-effect-body))
+            tool-todo-service tool-todo-effect-body))
 
 (define (karg args key default)
   (let loop ((rest args))
@@ -119,7 +119,7 @@
 (define (component-provides) '(eutopia-tool-todo))
 (define (component-version) "0.1.0")
 
-(define (todo-service cfg)
+(define (tool-todo-service cfg)
   "What a consumer of this component may call: the composition a deployment declares, and the
    registration a caller wants by hand."
   (list 'service
@@ -130,10 +130,10 @@
 ;; registry.md, Which tools this step admits: the row joins the tools component's registry. The
 ;; composition is built here, so a document that names this tool without declaring
 ;; allowParallelInProgress fails at load rather than running with a default nobody chose.
-(define (todo-effect-body ctx config)
+(define (tool-todo-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
   (let ((cfg (compose-todo (if (list? config) config '()))))
-    (ctx-provide ctx 'eutopia-tool-todo (todo-service cfg))
+    (ctx-provide ctx 'eutopia-tool-todo (tool-todo-service cfg))
     (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
       (when tools
         ((service-ref tools 'add!) 'todo (todo-tool-spec))))))
