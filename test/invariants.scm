@@ -1018,113 +1018,85 @@
 
 
 ;;; ---------------------------------------------------------------------------
-;;; Invariant 49 — A tool set may only narrow.
+;;; Invariant 49 — The call reaches the subagent service.
 ;;;
-;;; subagent.md §The call: "The child's available tools are a subset of the
-;;; caller's, so what a child can do is bounded by what the caller could do."
+;;; subagent.md §The call: "A model delegates by naming a provider and stating the task."
 ;;; ---------------------------------------------------------------------------
 
-(check-that "a child's tool set is a subset of the caller's"
+(define (kw-value kw key)
+  (let loop ((r kw))
+    (cond ((null? r) #f)
+          ((null? (cdr r)) #f)
+          ((eq? (car r) key) (cadr r))
+          (else (loop (cddr r))))))
+
+(define (scripted-subagent answer unresolved)
+  "A subagent service that records what it was asked and answers at once. The record is a
+   reader, not a copy: a pair captured before a call would still hold the empty list."
+  (let ((seen '()))
+    (list (lambda () seen)
+          (list 'service
+                (cons 'start (lambda (provider task . kw)
+                               (set! seen (cons (list provider task kw) seen))
+                               'child))
+                (cons 'await (lambda (child)
+                               (list 'subagent-result (list 'id "c1")
+                                     (list 'status 'complete)
+                                     (list 'answer answer)
+                                     (list 'unresolved-question unresolved))))))))
+
+(check-that "a subagent call reaches the service with provider, task and tools"
   (let* ((r (fresh-registry))
-         (parent-set '(read_file grep write_file)))
-    (register-tool! r 'read_file (tool-spec 'read_file))
-    (register-tool! r 'grep (tool-spec 'grep))
-    (register-tool! r 'write_file (tool-spec 'write_file))
-    (register-tool! r 'net (tool-spec 'net))
-    (let* ((child (start-subagent! r 'fork "task" #:tools parent-set))
-           (child-set (subagent-tools child)))
-      (and (lset<= equal? child-set parent-set)
-           (not (member 'net child-set))))))
+         (session (make-test-session))
+         (scripted (scripted-subagent "done" #f))
+         (subagent (second scripted)))
+    (register-tool! r 'subagent (subagent-tool-spec subagent))
+    (run-one r (call 'subagent '((provider . "fork") (task . "read the migration")
+                                 (tools . (read_file grep))))
+             (make-test-signal) #:session session)
+    (let ((asked (car ((first scripted)))))
+      (and (eq? (first asked) 'fork)
+           (equal? (second asked) "read the migration")
+           (equal? (kw-value (third asked) #:tools) '(read_file grep))
+           (eq? (kw-value (third asked) #:session) session)))))
 
 ;;; ---------------------------------------------------------------------------
-;;; Invariant 50 — A child inherits no identity.
-;;;
-;;; subagent.md §The child has no identity of its own: "It inherits no identity:
-;;; the parent chooses what it may do, and the deployment's identity — name, role,
-;;; persona — stays the parent's."
-;;; ---------------------------------------------------------------------------
-
-(check-that "a child carries the deployment's identity, not its own"
-  (let* ((r (fresh-registry))
-         (parent (make-test-agent #:name "eunomia" #:role 'orchestrator))
-         (child (start-subagent! r 'fork "task" #:parent parent)))
-    (and (string=? (agent-name child) (agent-name parent))
-         (eq? (agent-role child) (agent-role parent))
-         (not (agent-has-identity-of-own? child)))))
-
-;;; ---------------------------------------------------------------------------
-;;; Invariant 51 — A subagent may not ask.
-;;;
-;;; subagent.md §The child has no identity of its own: "A subagent may not ask a
-;;; question. Asking is a conversation with a person, and a tool does not hold one."
-;;; ---------------------------------------------------------------------------
-
-(check-that "a subagent cannot ask a question"
-  (let* ((r (fresh-registry))
-         (child (start-subagent! r 'fork "task")))
-    (not (tool-registered-in? (subagent-registry child) 'ask_user_question))))
-
-;;; ---------------------------------------------------------------------------
-;;; Invariant 52 — An unanswered question returns in the result.
-;;;
-;;; subagent.md §The child has no identity of its own: "A subagent that needs an
-;;; answer it cannot derive returns the unresolved question in its result, and the
-;;; parent asks."
-;;; ---------------------------------------------------------------------------
-
-(check-that "an unresolved question is returned in the result"
-  (let* ((r (fresh-registry))
-         (child (start-subagent! r 'fork "task" #:needs-question "which one"))
-         (result (await-subagent child)))
-    (and (subagent-result-unresolved-question result)
-         (equal? (subagent-result-unresolved-question result) "which one"))))
-
-;;; ---------------------------------------------------------------------------
-;;; Invariant 53 — The answer arrives as a result.
+;;; Invariant 50 — The answer arrives as a result.
 ;;;
 ;;; subagent.md §The call: "The answer arrives as a result, not as a message in the
 ;;; caller's session."
 ;;; ---------------------------------------------------------------------------
 
-(check-that "a child's answer does not enter the caller's session"
+(check-that "the child's answer arrives as a result, not in the caller's session"
   (let* ((r (fresh-registry))
          (session (make-test-session))
-         (child (start-subagent! r 'fork "task" #:session session))
-         (result (await-subagent child)))
-    (and (subagent-result? result)
-         (not (any (lambda (e) (equal? (subagent-result-answer result)
-                                       (entry-content e)))
-                   (session-entries session))))))
+         (scripted (scripted-subagent "done" #f))
+         (subagent (second scripted)))
+    (register-tool! r 'subagent (subagent-tool-spec subagent))
+    (let* ((executed (run-one r (call 'subagent '((provider . "spawn") (task . "x")))
+                              (make-test-signal) #:session session))
+           (value (result-canonical-value executed)))
+      (and (subagent-result? value)
+           (equal? (subagent-result-answer value) "done")
+           (string? (subagent-result-child-id value))
+           (null? (session-entries session))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; Invariant 54 — The handle ends the child.
+;;; Invariant 51 — An unanswered question returns in the result.
 ;;;
-;;; subagent.md §Reclamation: "Reclamation is the revert of the effect that
-;;; created the child, not a shutdown the caller must remember to make."
+;;; subagent.md §The child has no identity of its own: "A subagent that needs an answer it
+;;; cannot derive returns the unresolved question in its result, and the parent asks."
 ;;; ---------------------------------------------------------------------------
 
-(check-that "calling the handle ends the child"
+(check-that "an unresolved question is returned in the result"
   (let* ((r (fresh-registry))
-         (child (start-subagent! r 'fork "task"))
-         (handle (subagent-handle child)))
-    (handle)
-    (not (subagent-live? child))))
-
-;;; ---------------------------------------------------------------------------
-;;; Invariant 55 — Unloading the caller reclaims its children.
-;;;
-;;; subagent.md §Reclamation: "The caller unloads — Every child it started is
-;;; reclaimed."
-;;; ---------------------------------------------------------------------------
-
-(check-that "unloading the caller reclaims every child it started"
-  (let* ((r (fresh-registry))
-         (parent (make-test-agent))
-         (a (start-subagent! r 'spawn "one" #:parent parent))
-         (b (start-subagent! r 'fork "two" #:parent parent)))
-    (unload-agent! parent)
-    (and (not (subagent-live? a))
-         (not (subagent-live? b)))))
+         (scripted (scripted-subagent #f "which one"))
+         (subagent (second scripted)))
+    (register-tool! r 'subagent (subagent-tool-spec subagent))
+    (let* ((executed (run-one r (call 'subagent '((provider . "spawn") (task . "x")))
+                              (make-test-signal) #:session (make-test-session)))
+           (value (result-canonical-value executed)))
+      (equal? (subagent-result-unresolved-question value) "which one"))))
 
 
 ;;; ---------------------------------------------------------------------------

@@ -1,125 +1,88 @@
-;;; eutopia-tool-subagent — a child agent, and the four things it cannot do.
+;;; eutopia-tool-subagent — the call a model makes to delegate work.
 ;;;
-;;; Written from docs/reference/subagent.md.
+;;; Written from docs/reference/subagent.md. This module is one component and one tool: it
+;;; translates a model's call into the subagent service's operations, and shapes what came
+;;; back into the result the model reads.
 ;;;
-;;; A subagent is a tool: it has no identity of its own, its tool set is a subset of the
-;;; caller's, it may not ask a question, and its answer arrives as a result rather than as a
-;;; message in the caller's session.
-;;;
-;;; Reclamation is the revert of the effect that created the child, not a shutdown the caller
-;;; must remember to make.
+;;; It does not start, seed or reclaim a child. That is `eutopia-subagent`, reached through
+;;; the context by key — the same seam every other tool component uses — so a deployment
+;;; that mounts a different subagent component changes no tool.
 
 (define-module (eutopia tool-subagent)
+  #:use-module (eutopia service)
+  #:use-module (eutopia cordis)
+  #:use-module (eutopia tools)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
-  #:use-module (eutopia tools)
-  #:export (start-subagent! await-subagent subagent-handle unload-agent!
-            subagent-tools subagent-registry subagent-live?
-            subagent-result? subagent-result-answer subagent-result-unresolved-question
-            subagent-tool-name))
+  #:export (component-provides component-version
+            tool-subagent-effect-body tool-subagent-service
+            subagent-tool-spec subagent-call
+            subagent-result? subagent-result-child-id subagent-result-status
+            subagent-result-answer subagent-result-unresolved-question))
 
-(define (kw args key)
-  (let loop ((r args))
-    (cond ((null? r) #f)
-          ((null? (cdr r)) #f)
-          ((eq? (car r) key) (cadr r))
-          (else (loop (cddr r))))))
+(define (arg arguments key)
+  (let ((p (and (list? arguments) (assq key arguments))))
+    (and p (cdr p))))
 
-;; ---------------------------------------------------------------------------
-;; The child
-;; ---------------------------------------------------------------------------
-
-;; A child is a vector: kind, tools, registry, parent, live, answer, unresolved question.
-(define (make-child tools registry parent unresolved)
-  (vector 'subagent tools registry parent #t #f unresolved))
-
-;; A child is read as an agent too: it carries the deployment's identity, not one of its own, so
-;; asking for its name and role answers with the parent's.
-(define (subagent-agent-view child)
-  (let ((parent (vector-ref child 3)))
-    (if parent
-        (list 'agent
-              (cons 'name (let ((p (assq 'name (cdr parent)))) (and p (cdr p))))
-              (cons 'role (let ((p (assq 'role (cdr parent)))) (and p (cdr p))))
-              (cons 'own-identity #f))
-        (list 'agent (cons 'name #f) (cons 'role #f) (cons 'own-identity #f)))))
-
-(define (subagent-tools child) (vector-ref child 1))
-(define (subagent-registry child) (vector-ref child 2))
-(define (subagent-parent child) (vector-ref child 3))
-(define (subagent-live? child) (vector-ref child 4))
-
-(define (child-narrow parent-registry requested)
-  "The child's tools are a subset of the caller's. A child asking for a tool the caller does not
-   have gets it removed rather than refused: what a child can do is bounded by what the caller
-   could do, and the bound is not the child's to argue with."
-  (let ((available (map (lambda (e) (entry-name-of e)) (registry-entries-of parent-registry))))
-    (filter (lambda (name) (memq name available)) (or requested available))))
-
-(define (entry-name-of e)
-  (if (and (pair? e) (symbol? (cadr e))) (cadr e) #f))
-
-(define (registry-entries-of r) (vector-ref r 1))
-
-(define (child-registry parent-registry allowed)
-  "A registry holding the declarations the child may use, minus the ones a child may never use."
-  (let ((child (make-tool-registry)))
-    (for-each
-     (lambda (e)
-       (let ((name (entry-name-of e)))
-         ;; A subagent may not ask a question: asking is a conversation with a person, and a
-         ;; tool does not hold one.
-         (when (and (memq name allowed)
-                    (not (eq? name 'ask_user_question)))
-           (let ((p (assq name (map (lambda (x) (cons (cadr x) x)) (registry-entries-of parent-registry)))))
-             (when p
-               (vector-set! child 1 (cons (cdr p) (vector-ref child 1))))))))
-     (registry-entries-of parent-registry))
-    child))
-
-;; (parent . child) pairs: unloading a parent reclaims what it started.
-(define *children* '())
-
-(define (start-subagent! r kind task . args)
-  "Start a child. KIND is how it was asked for; the child's own identity is the deployment's."
-  (let* ((parent (kw args #:parent))
-         (requested (kw args #:tools))
-         (unresolved (kw args #:needs-question))
-         (allowed (child-narrow r requested))
-         (child (make-child allowed (child-registry r allowed) parent #f)))
-    (when unresolved (vector-set! child 6 unresolved))
-    ;; Register the child against its parent so unloading the parent reclaims it.
-    (when parent
-      (set! *children* (cons (cons parent child) *children*)))
-    child))
-
-(define (subagent-handle child)
-  "The handle is the revert of the effect that created the child."
-  (lambda ()
-    (vector-set! child 4 #f)
-    #t))
-
-(define (unload-agent! parent)
-  "Every child the caller started is reclaimed."
-  (for-each (lambda (pair)
-              (when (eq? (car pair) parent)
-                (vector-set! (cdr pair) 4 #f)))
-            *children*)
-  #t)
+(define (result-field result key)
+  (let ((p (and (list? result) (assq key (filter pair? result)))))
+    (and p (cadr p))))
 
 ;; ---------------------------------------------------------------------------
-;; Awaiting
+;; The call
 ;; ---------------------------------------------------------------------------
 
-(define (subagent-result? x) (and (vector? x) (eq? (vector-ref x 0) 'subagent-result)))
-(define (subagent-result-answer x) (vector-ref x 1))
-(define (subagent-result-unresolved-question x) (vector-ref x 2))
-(define (subagent-tool-name x) (vector-ref x 1))
+(define (subagent-call subagent arguments)
+  "Delegate the task in ARGUMENTS to a child through SUBAGENT's service, and return the
+   result the model reads. The child's parent is the calling session, which the tools layer
+   makes available while a call runs."
+  (let* ((provider (let ((p (arg arguments 'provider)))
+                     (cond ((not p) 'spawn)
+                           ((string? p) (string->symbol p))
+                           (else p))))
+         (task (or (arg arguments 'task) ""))
+         (tools (let ((t (arg arguments 'tools))) (if (list? t) t '())))
+         (session (current-session))
+         (child ((service-ref subagent 'start) provider task
+                 #:session session #:tools tools))
+         (result ((service-ref subagent 'await) child)))
+    (list 'subagent-result
+          (list 'child-id (result-field result 'id))
+          (list 'status (result-field result 'status))
+          (list 'answer (result-field result 'answer))
+          (list 'unresolved-question (result-field result 'unresolved-question)))))
 
-(define (await-subagent child)
-  "Await a child. Its answer arrives as a result, and an answer it could not derive arrives as
-   the unresolved question for the parent to ask."
-  (let ((unresolved (vector-ref child 6)))
-    (vector 'subagent-result
-            (if unresolved #f "done")
-            unresolved)))
+(define (subagent-result? x) (and (pair? x) (eq? (car x) 'subagent-result)))
+(define (subagent-result-child-id x) (result-field x 'child-id))
+(define (subagent-result-status x) (result-field x 'status))
+(define (subagent-result-answer x) (result-field x 'answer))
+(define (subagent-result-unresolved-question x) (result-field x 'unresolved-question))
+
+(define (subagent-tool-spec subagent)
+  "The declaration a model sees: a provider, a task, and optionally the tools it may use."
+  (tool-spec
+   'subagent
+   #:description "Delegate a self-contained task to a child agent and read its answer."
+   #:parameters (object (provider string) (task string) (tools list))
+   #:execute
+   (lambda (arguments signal)
+     (subagent-call subagent arguments))))
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-tool-subagent))
+(define (component-version) "0.1.0")
+
+(define (tool-subagent-service subagent)
+  (list 'service
+        (cons 'call (lambda (arguments) (subagent-call subagent arguments)))))
+
+(define (tool-subagent-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (let ((subagent (ctx-ref/unchecked ctx 'eutopia-subagent #f))
+        (tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
+    (ctx-provide ctx 'eutopia-tool-subagent (tool-subagent-service subagent))
+    (when (and tools subagent)
+      ((service-ref tools 'add!) 'subagent (subagent-tool-spec subagent)))))
