@@ -46,11 +46,10 @@
 **第三种是策略在起作用，不是工具失败。** 一个因超出内存上限被杀掉的进程，是约束在做它的工作；
 把它读成 harness 错误的模型会重试，而且同样地重试。
 
-**本工具按 key 从上下文读取 `eutopia-sandbox-policy` 与 `eutopia-sandbox`。**
-`sandbox-policy` 解析会话的策略，`sandbox` 建立它；本工具把命令交给受约束进程里的
-`/bin/sh -c`，所以字符串在那里解释，而不由 harness 解释。
+**本工具按 key 从上下文读取 `eutopia-sandbox`。** 沙箱解析会话的策略并建立它；本工具把命令
+交给受约束进程里的 `/bin/sh -c`，所以字符串在那里解释，而不由 harness 解释。
 
-**两者都没加载的部署没有约束，本工具拒绝每一条命令。** 这个拒绝是模型读到的一个结果
+**没加载沙箱的部署没有约束，本工具拒绝每一条命令。** 这个拒绝是模型读到的一个结果
 （`confinement-unavailable`）：「无法约束」与「照常运行」永远不是同一个结果。
 
 **模式是会话自己的；一次调用不能放宽它。** `sandbox-mode` 作为参数被接受，除
@@ -62,7 +61,7 @@
 |:--|:--|
 | 判定这条命令能否运行 | `eutopia-permission` |
 | 建立约束 | `eutopia-sandbox` |
-| 解析策略 | `eutopia-sandbox-policy` |
+| 解析策略 | `eutopia-sandbox` |
 | 决定用哪个 shell | 一个 `config` 值——不是每个 shell 一个组件 |
 | 呈现输出 | 界面 |
 

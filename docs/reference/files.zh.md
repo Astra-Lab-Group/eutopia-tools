@@ -49,7 +49,7 @@
 
 | 不属于这个工具 | 属于 |
 |:--|:--|
-| 判定「工作区之内」意味着什么 | `eutopia-sandbox-policy` |
+| 判定「工作区之内」意味着什么 | `eutopia-sandbox` |
 | 约束一条路径 | 该策略，由沙箱执行 |
 | 一次写入是否被允许 | `eutopia-permission` |
 | 找到文件 | `eutopia-tool-search` |

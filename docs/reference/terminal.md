@@ -54,12 +54,11 @@ widens it, and no environment variable that disables it.
 **The third is the policy working, not a tool failure.** A process killed for exceeding its
 memory limit is the constraint doing its job.
 
-**The tool reads `eutopia-sandbox-policy` and `eutopia-sandbox` from the context by key.**
-`sandbox-policy` resolves the session's policy and `sandbox` establishes it; the tool passes
-the command to `/bin/sh -c` inside the confined process, so the string is interpreted there
-and not by the harness.
+**The tool reads `eutopia-sandbox` from the context by key.** The sandbox resolves the
+session's policy and establishes it; the tool passes the command to `/bin/sh -c` inside the
+confined process, so the string is interpreted there and not by the harness.
 
-**A deployment that loaded neither has no confinement, and the tool refuses every command.**
+**A deployment that loaded no sandbox has no confinement, and the tool refuses every command.**
 The refusal is a result the model reads (`confinement-unavailable`): "could not be confined"
 and "ran anyway" are never the same outcome.
 
@@ -73,7 +72,7 @@ no call site opts out of the policy.
 |:--|:--|
 | Deciding whether the command may run | `eutopia-permission` |
 | Establishing the confinement | `eutopia-sandbox` |
-| Resolving the policy | `eutopia-sandbox-policy` |
+| Resolving the policy | `eutopia-sandbox` |
 | Deciding which shell | A `config` value — not a component per shell |
 | Presenting output | The interface |
 
