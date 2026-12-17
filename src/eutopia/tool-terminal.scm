@@ -107,9 +107,14 @@
 (define (terminal-tool-spec . args)
   "The terminal tool's declaration.
    SPAWN is injectable so that a test can observe the command string without running it; POLICY
-   is held so that a call may not change it."
+   is held so that a call may not change it.
+
+   APPROVAL is a procedure of no arguments answering the `eutopia-approval` service, or #f.
+   It is looked up at call time: the approval service is a component in the same assembly, and
+   the answerer it asks through is provided after the effect bodies have run."
   (let ((spawn (or (kw args #:spawn) spawn-with-output))
-        (policy (kw args #:policy)))
+        (policy (kw args #:policy))
+        (approval (kw args #:approval)))
     (tool-spec
      'terminal
      #:description "Run a shell command in a confined process."
@@ -119,10 +124,38 @@
        ;; A call that names a wider sandbox mode is refused rather than honoured: confinement
        ;; has one owner and no call site may opt out of it.
        (let ((requested (arg arguments 'sandbox-mode)))
-         (if (and requested (not (eq? requested 'workspace-write)))
+         (let ((command (arg arguments 'command)))
+           (cond
+            ((and requested (not (eq? requested 'workspace-write)))
              (make-result 'error #:error-id 'confinement-refused
-                          #:reason "no argument widens the confinement")
-             (spawn (arg arguments 'command) signal)))))))
+                          #:reason "no argument widens the confinement"))
+            ;; approval.md: ask a human when state has consequences. A deployment that loads
+            ;; no approval service has no gate to ask through and runs the command unasked;
+            ;; one that does gets a decision, and the answer is the harness's, not ours.
+            (else
+             (let* ((svc (and (procedure? approval) (approval)))
+                    (allowed? (if svc
+                                  (approval-allowed? svc command)
+                                  #t)))
+               (if allowed?
+                   (spawn command signal)
+                   (make-result 'error #:error-id 'approval-refused
+                                #:reason "the operation was not approved")))))))))))
+
+(define (approval-allowed? svc command)
+  "Ask the approval service whether COMMAND may run. A refusal is a refusal; an unanswered
+   request is a refusal by absence (approval.md), so the answer is `allow?` and nothing else."
+  (let* ((svc-ref (lambda (k) (let ((p (assq k (cdr svc)))) (and p (cdr p)))))
+         (request (svc-ref 'request))
+         (decide (svc-ref 'decide))
+         (allowed? (svc-ref 'allowed?)))
+    (if (and request decide allowed?)
+        (let* ((r (request (list 'operation 'run-command)
+                           (list 'consequence
+                                 (format #f "Run the shell command: ~a" command))))
+               (decision (decide (list 'request r))))
+          (allowed? decision))
+        #t)))
 
 (define (register-terminal-tool! r . args)
   "Register the terminal tool in REGISTRY R."
@@ -181,5 +214,7 @@
     ;; tools component holds.
     (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
       (when tools
-        ((service-ref tools 'add!) 'terminal (terminal-tool-spec #:spawn spawn))))))
+        ((service-ref tools 'add!) 'terminal
+         (terminal-tool-spec #:spawn spawn
+                             #:approval (lambda () (ctx-ref/unchecked ctx 'eutopia-approval #f))))))))
 

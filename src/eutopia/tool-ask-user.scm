@@ -202,13 +202,17 @@
 ;; question; the answerer is the surface's. A question is not an approval — an approval is
 ;; `eutopia-approval`'s.
 
-(define (ask-user-tool-spec answerer)
-  "The ask-user tool's declaration. ANSWERER is the surface: the procedure ask-once takes."
+(define (ask-user-tool-spec answerer-from)
+  "The ask-user tool's declaration. ANSWERER-FROM is a procedure of no arguments answering the
+   surface's answerer, looked up at call time: the answerer is provided after the components'
+   effect bodies have run (the program wires the protocol surface last), so reading it once
+   at activation would find nothing."
   (tool-spec 'ask-user
              #:description "Ask the user a question mid-task."
              #:parameters '((question . string) (choices . list))
              #:execute (lambda (arguments signal)
-                         (let* ((qp (assq 'question arguments))
+                         (let* ((answerer (and (procedure? answerer-from) (answerer-from)))
+                                (qp (assq 'question arguments))
                                 (question (and qp (cdr qp)))
                                 (cp (assq 'choices arguments))
                                 (choices (and cp (cdr cp)))
@@ -235,11 +239,11 @@
                                                #:canonical-value "unspecified"
                                                #:content (list "unspecified"))))))))
 
-(define (ask-user-service answerer)
-  "What a consumer of this component may call: the tool over ANSWERER."
+(define (ask-user-service answerer-from)
+  "What a consumer of this component may call: the tool over the answerer ANSWERER-FROM answers."
   (list 'service
-        (cons 'spec (lambda () (ask-user-tool-spec answerer)))
-        (cons 'register! (lambda (r) (register-tool! r 'ask-user (ask-user-tool-spec answerer))))))
+        (cons 'spec (lambda () (ask-user-tool-spec answerer-from)))
+        (cons 'register! (lambda (r) (register-tool! r 'ask-user (ask-user-tool-spec answerer-from))))))
 
 (define (component-provides) '(eutopia-tool-ask-user))
 (define (component-version) "0.1.0")
@@ -257,8 +261,9 @@
          (answerer (and answerer (if (procedure? answerer) answerer
                                      (let ((p (assq 'answerer (cdr answerer))))
                                        (and p (cdr p)))))))
-    (ctx-provide ctx 'eutopia-tool-ask-user (ask-user-service answerer))
-    (let ((tools (catch #t (lambda () (ctx-ref ctx 'eutopia-tools))
-                        (lambda (key . args) #f))))
-      (when tools
-        ((service-ref tools 'add!) 'ask-user (ask-user-tool-spec answerer))))))
+    (let ((from (lambda () (ctx-ref/unchecked ctx 'eutopia-answerer #f))))
+      (ctx-provide ctx 'eutopia-tool-ask-user (ask-user-service from))
+      (let ((tools (catch #t (lambda () (ctx-ref ctx 'eutopia-tools))
+                          (lambda (key . args) #f))))
+        (when tools
+          ((service-ref tools 'add!) 'ask-user (ask-user-tool-spec from)))))))
