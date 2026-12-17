@@ -1303,6 +1303,48 @@
     (and (eq? 'loaded (load-skill! registry "alpha" #:session session))
          (eq? 'already-loaded (load-skill! registry "alpha" #:session session))
          (and (find skill-injected-body (session-entries session)) #t))))
+;;; ---------------------------------------------------------------------------
+;;; approval.md §The chain: "An exhausted chain asks the answerer; with no answerer it
+;;; denies." The terminal asks approval before a command runs.
+;;; ---------------------------------------------------------------------------
+
+;; A fake approval service: `decide` answers what DECIDE returns, `allowed?` reads it.
+(define (fake-approval decision)
+  (list 'service
+        ;; approval-request is variadic: (operation x) (consequence y)
+        (cons 'request (lambda (. fields) fields))
+        (cons 'decide (lambda (req) decision))
+        (cons 'allowed? (lambda (d) (and (pair? d) (eq? (car d) 'allow))))))
+
+(check-that "a command does not run when approval refuses it"
+  (let* ((r (fresh-registry))
+         (ran #f))
+    (register-terminal-tool! r
+      #:spawn (lambda (command signal) (set! ran #t) (make-result "" #:exit-code 0))
+      #:approval (lambda () (fake-approval '(deny))))
+    (let ((result (run-one r (terminal-call "echo should-not-run") (make-test-signal))))
+      (and (not ran)
+           (not (call-succeeded? result))
+           (equal? (call-error-id result) "approval-refused")))))
+
+(check-that "a command runs when approval allows it"
+  (let* ((r (fresh-registry))
+         (ran #f))
+    (register-terminal-tool! r
+      #:spawn (lambda (command signal) (set! ran #t) (make-result "" #:exit-code 0))
+      #:approval (lambda () (fake-approval '(allow))))
+    (run-one r (terminal-call "echo allowed") (make-test-signal))
+    ran))
+
+(check-that "a deployment that loads no approval service runs the command unasked"
+  (let* ((r (fresh-registry))
+         (ran #f))
+    (register-terminal-tool! r
+      #:spawn (lambda (command signal) (set! ran #t) (make-result "" #:exit-code 0)))
+    (run-one r (terminal-call "echo unasked") (make-test-signal))
+    ran))
+
+
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
