@@ -153,7 +153,10 @@
         (let* ((r (request (list 'operation 'run-command)
                            (list 'consequence
                                  (format #f "Run the shell command: ~a" command))))
-               (decision (decide (list 'request r))))
+               ;; approval.md: a grant is scoped to the session unless the deployment says
+               ;; otherwise. The session a tool is running for is the one current-session names.
+               (decision (decide (list 'request r)
+                                 (list 'session (current-session)))))
           (allowed? decision))
         #t)))
 
