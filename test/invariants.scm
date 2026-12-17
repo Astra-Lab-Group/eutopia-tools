@@ -1313,7 +1313,7 @@
   (list 'service
         ;; approval-request is variadic: (operation x) (consequence y)
         (cons 'request (lambda (. fields) fields))
-        (cons 'decide (lambda (req) decision))
+        (cons 'decide (lambda args decision))
         (cons 'allowed? (lambda (d) (and (pair? d) (eq? (car d) 'allow))))))
 
 (check-that "a command does not run when approval refuses it"
