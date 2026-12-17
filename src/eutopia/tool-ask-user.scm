@@ -10,6 +10,9 @@
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 format)
   #:use-module (eutopia session)
+  #:use-module (eutopia service)
+  #:use-module (eutopia cordis)
+  #:use-module (eutopia tools)
   #:export (ask-once
             answer? skip? wait? failure?
             question-closed? answer-later!
@@ -17,7 +20,10 @@
             question-call question-answer
             ;; the answerers a surface provides
             answerer-that-answers answerer-that-skips
-            answerer-that-times-out no-answerer))
+            answerer-that-times-out no-answerer
+            ;; the tool, and the component
+            ask-user-tool-spec ask-user-service tool-ask-user-effect-body
+            component-provides component-version))
 
 (define (karg args key default)
   (let loop ((rest args))
@@ -186,3 +192,73 @@
 
 (define (no-answerer)
   #f)
+
+
+;; ---------------------------------------------------------------------------
+;; The tool
+;; ---------------------------------------------------------------------------
+;;
+;; ask-user.md: "The model receives the answer as a tool result." One call asks one
+;; question; the answerer is the surface's. A question is not an approval — an approval is
+;; `eutopia-approval`'s.
+
+(define (ask-user-tool-spec answerer)
+  "The ask-user tool's declaration. ANSWERER is the surface: the procedure ask-once takes."
+  (tool-spec 'ask-user
+             #:description "Ask the user a question mid-task."
+             #:parameters '((question . string) (choices . list))
+             #:execute (lambda (arguments signal)
+                         (let* ((qp (assq 'question arguments))
+                                (question (and qp (cdr qp)))
+                                (cp (assq 'choices arguments))
+                                (choices (and cp (cdr cp)))
+                                (asked (ask-once answerer
+                                                 #:session (current-session)
+                                                 #:question question)))
+                           (cond
+                            ((answer? asked)
+                             (make-result 'ok
+                                          #:canonical-value (question-answer asked)
+                                          #:content (list (format #f "~a" (question-answer asked)))))
+                            ((skip? asked)
+                             (make-result 'ok
+                                          #:canonical-value "skipped"
+                                          #:content (list "the question was skipped")))
+                            ((wait? asked)
+                             (make-result 'ok
+                                          #:canonical-value "waiting"
+                                          #:content (list "the question is still answerable")))
+                            ((failure? asked)
+                             (make-result 'error #:error-id 'nobody-to-ask
+                                          #:reason "no surface is attached to answer questions"))
+                            (else (make-result 'ok
+                                               #:canonical-value "unspecified"
+                                               #:content (list "unspecified"))))))))
+
+(define (ask-user-service answerer)
+  "What a consumer of this component may call: the tool over ANSWERER."
+  (list 'service
+        (cons 'spec (lambda () (ask-user-tool-spec answerer)))
+        (cons 'register! (lambda (r) (register-tool! r 'ask-user (ask-user-tool-spec answerer))))))
+
+(define (component-provides) '(eutopia-tool-ask-user))
+(define (component-version) "0.1.0")
+
+(define (tool-ask-user-effect-body ctx config)
+  "The component's effect body: the tool joins the tools registry.
+
+   The answerer is the session's surface: a component that wires one (the protocol host's
+   `host-answerer`) provides it on the context as `eutopia-answerer`. A deployment that
+   provides none gets an ask-user tool that fails with nobody-to-ask — the failure the model
+   can act on, not a hang."
+  (let* ((answerer (catch #t
+                     (lambda () (ctx-ref ctx 'eutopia-answerer))
+                     (lambda (key . args) #f)))
+         (answerer (and answerer (if (procedure? answerer) answerer
+                                     (let ((p (assq 'answerer (cdr answerer))))
+                                       (and p (cdr p)))))))
+    (ctx-provide ctx 'eutopia-tool-ask-user (ask-user-service answerer))
+    (let ((tools (catch #t (lambda () (ctx-ref ctx 'eutopia-tools))
+                        (lambda (key . args) #f))))
+      (when tools
+        ((service-ref tools 'add!) 'ask-user (ask-user-tool-spec answerer))))))
