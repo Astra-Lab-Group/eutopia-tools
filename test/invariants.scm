@@ -1308,13 +1308,13 @@
 ;;; denies." The terminal asks approval before a command runs.
 ;;; ---------------------------------------------------------------------------
 
-;; A fake approval service: `decide` answers what DECIDE returns, `allowed?` reads it.
+;; A fake approval service: `decide` answers what DECIDE returns, `allow?` reads it.
 (define (fake-approval decision)
   (list 'service
         ;; approval-request is variadic: (operation x) (consequence y)
         (cons 'request (lambda (. fields) fields))
         (cons 'decide (lambda args decision))
-        (cons 'allowed? (lambda (d) (and (pair? d) (eq? (car d) 'allow))))))
+        (cons 'allow? (lambda (d) (and (pair? d) (eq? (car d) 'allow))))))
 
 (check-that "a command does not run when approval refuses it"
   (let* ((r (fresh-registry))

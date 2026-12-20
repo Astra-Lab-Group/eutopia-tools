@@ -144,12 +144,17 @@
 
 (define (approval-allowed? svc command)
   "Ask the approval service whether COMMAND may run. A refusal is a refusal; an unanswered
-   request is a refusal by absence (approval.md), so the answer is `allow?` and nothing else."
+   request is a refusal by absence (approval.md), so the answer is `allow?` and nothing else.
+
+   The predicate is the approval component's own: its decision record carries a `kind`
+   (allow, deny or ask), and `allow?` reads it. `allowed?` is eutopia-permission's
+   predicate over its own record - a different component - and the approval service does
+   not publish it."
   (let* ((svc-ref (lambda (k) (let ((p (assq k (cdr svc)))) (and p (cdr p)))))
          (request (svc-ref 'request))
          (decide (svc-ref 'decide))
-         (allowed? (svc-ref 'allowed?)))
-    (if (and request decide allowed?)
+         (allow? (svc-ref 'allow?)))
+    (if (and request decide allow?)
         (let* ((r (request (list 'operation 'run-command)
                            (list 'consequence
                                  (format #f "Run the shell command: ~a" command))))
@@ -157,7 +162,7 @@
                ;; otherwise. The session a tool is running for is the one current-session names.
                (decision (decide (list 'request r)
                                  (list 'session (current-session)))))
-          (allowed? decision))
+          (allow? decision))
         #t)))
 
 (define (register-terminal-tool! r . args)
@@ -219,5 +224,7 @@
       (when tools
         ((service-ref tools 'add!) 'terminal
          (terminal-tool-spec #:spawn spawn
-                             #:approval (lambda () (ctx-ref/unchecked ctx 'eutopia-approval #f))))))))
+                             ;; read from the root, not this effect body's derived ctx: the
+                             ;; approval component's binding is installed after the bodies run.
+                             #:approval (lambda () (ctx-ref/unchecked (ctx-root ctx) 'eutopia-approval #f))))))))
 
