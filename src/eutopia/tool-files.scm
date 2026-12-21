@@ -181,52 +181,116 @@
 ;; Registration
 ;; ---------------------------------------------------------------------------
 
-(define (read-tool-spec)
+;; permission.md §Where a decision is asked: "A tool, before it acts." The caller hands in
+;; the resolution it already resolved (the sandbox's `resolve`), and the permission service
+;; answers whether the path may be written. A deployment that loads no permission service has
+;; no boundary to read, so the tool acts.
+(define (permit? permission op path sandbox workspace-service workspace)
+  (let* ((svc (and (procedure? permission) (permission))))
+    (if (not svc)
+        #t
+        (let* ((decide (permission-fn svc 'decide))
+               (allowed? (permission-fn svc 'allowed?'))
+               (resolution (and decide sandbox
+                               ((service-ref sandbox 'resolve)
+                                (list 'session (current-session))
+                                (list 'workspace-service workspace-service)
+                                (list 'workspace workspace))))
+               (d (and decide resolution
+                       (decide (list 'operation op)
+                               (list 'subject path)
+                               (list 'policy resolution)))))
+          (if (and allowed? d) (and (allowed? d) #t) #t)))))
+
+(define (permission-fn svc name)
+  (let ((p (assq name (cdr svc)))) (and p (cdr p))))
+
+(define (permission-refused-result permission op path sandbox workspace-service workspace)
+  (let* ((svc (and (procedure? permission) (permission)))
+         (rule (and svc (permission-fn svc 'refusal-rule)))
+         (decide (and svc (permission-fn svc 'decide)))
+         (resolution (and decide sandbox
+                         ((service-ref sandbox 'resolve)
+                          (list 'session (current-session))
+                          (list 'workspace-service workspace-service)
+                          (list 'workspace workspace))))
+         (d (and decide resolution
+                 (decide (list 'operation op)
+                         (list 'subject path)
+                         (list 'policy resolution))))
+         (r (and rule d (rule d))))
+    (make-result 'error #:error-id 'permission-refused
+                 #:reason (format #f "the policy does not permit this: ~a" (or r 'not-covered)))))
+
+;; A spec's execute runs the gate first, then the body: permission.md §Where a decision is
+;; asked — a tool, before it acts, and a refusal is a result the model reads rather than a
+;; write that happened. The values are captured here, because an execute is called with
+;; `(arguments signal)` alone.
+(define (gated op permission sandbox workspace-service workspace body)
+  "BODY, preceded by the permission decision for OP on the path the arguments name."
+  (lambda (arguments signal)
+    (let ((path (arg arguments 'path)))
+      (cond
+       ((not path) (body arguments signal))
+       ((not (permit? permission op path sandbox workspace-service workspace))
+        (permission-refused-result permission op path sandbox workspace-service workspace))
+       (else (body arguments signal))))))
+
+(define (read-tool-spec . args)
   "Read a file, or a window of one."
   (tool-spec
    'read
    #:description "Read a file, or a window of one."
    #:parameters (object (path string) (offset integer) (limit integer))
-   #:execute (lambda (arguments signal) (read-execute arguments))))
+   #:execute (gated 'read (kw args #:permission) (kw args #:sandbox)
+                    (kw args #:workspace-service) (kw args #:workspace)
+                    (lambda (arguments signal) (read-execute arguments)))))
 
-(define (register-read-tool! r)
-  (register-tool! r 'read (read-tool-spec)))
+(define (register-read-tool! r . args)
+  (register-tool! r 'read (apply read-tool-spec args)))
 
-(define (write-tool-spec)
+(define (write-tool-spec . args)
   "Write a file whole. Replaces; does not merge."
   (tool-spec
    'write
    #:description "Write a file whole. Replaces; does not merge."
    #:parameters (object (path string) (text string))
-   #:execute (lambda (arguments signal) (write-execute arguments))))
+   #:execute (gated 'write (kw args #:permission) (kw args #:sandbox)
+                    (kw args #:workspace-service) (kw args #:workspace)
+                    (lambda (arguments signal) (write-execute arguments)))))
 
-(define (register-write-tool! r)
-  (register-tool! r 'write (write-tool-spec)))
+(define (register-write-tool! r . args)
+  (register-tool! r 'write (apply write-tool-spec args)))
 
-(define (edit-tool-spec)
+(define (edit-tool-spec . args)
   "Replace an exact string that occurs exactly once."
   (tool-spec
    'edit
    #:description "Replace an exact string that occurs exactly once."
    #:parameters (object (path string) (old string) (new string))
-   #:execute (lambda (arguments signal) (edit-execute arguments))))
+   #:execute (gated 'edit (kw args #:permission) (kw args #:sandbox)
+                    (kw args #:workspace-service) (kw args #:workspace)
+                    (lambda (arguments signal) (edit-execute arguments)))))
 
-(define (register-edit-tool! r)
-  (register-tool! r 'edit (edit-tool-spec)))
+(define (register-edit-tool! r . args)
+  (register-tool! r 'edit (apply edit-tool-spec args)))
 
-(define (patch-tool-spec)
+(define (patch-tool-spec . args)
   "Apply every replacement, or none."
   (tool-spec
    'patch
    #:description "Apply every replacement, or none."
    #:parameters (object (path string) (replacements list))
-   #:execute (lambda (arguments signal) (patch-execute arguments))))
+   #:execute (gated 'patch (kw args #:permission) (kw args #:sandbox)
+                    (kw args #:workspace-service) (kw args #:workspace)
+                    (lambda (arguments signal) (patch-execute arguments)))))
 
-(define (register-patch-tool! r)
-  (register-tool! r 'patch (patch-tool-spec)))
+(define (register-patch-tool! r . args)
+  (register-tool! r 'patch (apply patch-tool-spec args)))
 
 (define (register-fs-tool! r . args)
-  "Register read, write, edit and patch."
+  "Register read, write, edit and patch. ARGS may carry #:permission, the procedure a tool
+   calls before it acts, and the sandbox and workspace the decision is resolved against."
   (register-read-tool! r)
   (register-write-tool! r)
   (register-edit-tool! r)
@@ -248,11 +312,23 @@
 ;; rows rather than one tool with a mode, because reading, writing, replacing one string and
 ;; applying a set are questions a caller asks separately.
 (define (tool-fs-effect-body ctx config)
-  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`.
+
+   The permission decision reads the session's resolution, so the sandbox and the workspace
+   are read here and handed to each row: a tool that asks whether it may write needs the
+   policy, and the policy has one owner."
   (ctx-provide ctx 'eutopia-tool-fs (tool-fs-service))
-  (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
+  (let* ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f))
+         (sandbox (ctx-ref/unchecked ctx 'eutopia-sandbox #f))
+         (workspace-service (ctx-ref/unchecked ctx 'eutopia-workspace #f))
+         (workspace (let ((p (and (list? config) (assq 'workspace config))))
+                      (if (and p (string? (cadr p))) (cadr p) (getcwd))))
+         (gate (list #:permission (lambda () (ctx-ref/unchecked (ctx-root ctx) 'eutopia-permission #f))
+                     #:sandbox sandbox
+                     #:workspace-service workspace-service
+                     #:workspace workspace)))
     (when tools
-      ((service-ref tools 'add!) 'read (read-tool-spec))
-      ((service-ref tools 'add!) 'write (write-tool-spec))
-      ((service-ref tools 'add!) 'edit (edit-tool-spec))
-      ((service-ref tools 'add!) 'patch (patch-tool-spec)))))
+      ((service-ref tools 'add!) 'read (apply read-tool-spec gate))
+      ((service-ref tools 'add!) 'write (apply write-tool-spec gate))
+      ((service-ref tools 'add!) 'edit (apply edit-tool-spec gate))
+      ((service-ref tools 'add!) 'patch (apply patch-tool-spec gate)))))

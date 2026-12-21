@@ -1346,5 +1346,42 @@
 
 
 
+;;; ---------------------------------------------------------------------------
+;;; permission.md §Where a decision is asked: "A tool, before it acts."
+;;; approval.md §What an approval is not: "Approval is the last of these checks, not
+;;; the first. A request that the policy already refuses is refused without asking a
+;;; human."
+;;; ---------------------------------------------------------------------------
+
+;; A fake permission service: `decide` answers a value, and `allowed?` / `refusal-rule`
+;; read it the way the real component's predicates read their own record.
+(define (fake-permission allowed rule)
+  (list 'service
+        (cons 'decide (lambda args (cons (if allowed 'allowed 'refused) rule)))
+        (cons 'allowed? (lambda (d) (and (pair? d) (eq? (car d) 'allowed))))
+        (cons 'refusal-rule (lambda (d) (and (pair? d) (cdr d))))))
+
+(check-that "a command the policy refuses does not run, and no human is asked"
+  (let* ((r (fresh-registry))
+         (ran #f))
+    (register-terminal-tool! r
+      #:spawn (lambda (command signal) (set! ran #t) (make-result "" #:exit-code 0))
+      #:permission (lambda () (fake-permission #f 'not-covered))
+      #:approval (lambda () (fake-approval '(allow))))
+    (let ((result (run-one r (terminal-call "echo refused") (make-test-signal))))
+      (and (not ran)
+           (not (call-succeeded? result))
+           (equal? (call-error-id result) "permission-refused")))))
+
+(check-that "a command the policy allows reaches the approval gate"
+  (let* ((r (fresh-registry))
+         (ran #f))
+    (register-terminal-tool! r
+      #:spawn (lambda (command signal) (set! ran #t) (make-result "" #:exit-code 0))
+      #:permission (lambda () (fake-permission #t 'workspace-write))
+      #:approval (lambda () (fake-approval '(allow))))
+    (run-one r (terminal-call "echo allowed") (make-test-signal))
+    ran))
+
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))

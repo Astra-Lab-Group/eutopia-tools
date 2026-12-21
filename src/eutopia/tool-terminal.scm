@@ -114,7 +114,14 @@
    the answerer it asks through is provided after the effect bodies have run."
   (let ((spawn (or (kw args #:spawn) spawn-with-output))
         (policy (kw args #:policy))
-        (approval (kw args #:approval)))
+        (approval (kw args #:approval))
+        (permission (kw args #:permission))
+        ;; The permission decision reads the session's resolution, and resolving it is the
+        ;; sandbox's job. The caller that holds the sandbox hands it in, so this tool never
+        ;; keeps a second copy of the policy.
+        (sandbox (kw args #:sandbox))
+        (workspace-service (kw args #:workspace-service))
+        (workspace (kw args #:workspace)))
     (tool-spec
      'terminal
      #:description "Run a shell command in a confined process."
@@ -129,41 +136,93 @@
             ((and requested (not (eq? requested 'workspace-write)))
              (make-result 'error #:error-id 'confinement-refused
                           #:reason "no argument widens the confinement"))
-            ;; approval.md: ask a human when state has consequences. A deployment that loads
-            ;; no approval service has no gate to ask through and runs the command unasked;
-            ;; one that does gets a decision, and the answer is the harness's, not ours.
+            ;; permission.md §Where a decision is asked: a tool, before it acts. The
+            ;; permission decision is the first check, before any human is asked: a proposal
+            ;; the policy already refuses is refused without asking a human (approval.md).
             (else
-             (let* ((svc (and (procedure? approval) (approval)))
-                    (allowed? (if svc
-                                  (approval-allowed? svc command)
-                                  #t)))
-               (if allowed?
-                   (spawn command signal)
-                   (make-result 'error #:error-id 'approval-refused
-                                #:reason "the operation was not approved")))))))))))
+             (let* ((psvc (and (procedure? permission) (permission)))
+                    (pdecision (and psvc (permission-decide psvc command sandbox
+                                                            workspace-service workspace)))
+                    (permitted? (if psvc (permission-allowed? psvc pdecision) #t)))
+               (if (not permitted?)
+                   (permission-refused-result psvc pdecision)
+                   ;; approval.md: ask a human when state has consequences. A deployment that
+                   ;; loads no approval service has no gate to ask through and runs the
+                   ;; command unasked; one that does gets a decision, and the answer is the
+                   ;; harness's, not ours.
+                   (let* ((svc (and (procedure? approval) (approval)))
+                          (allowed? (if svc
+                                        (approval-allowed? svc command)
+                                        #t)))
+                     (if allowed?
+                         (spawn command signal)
+                         (make-result 'error #:error-id 'approval-refused
+                                      #:reason "the operation was not approved")))))))))))))
+
+(define (permission-decide svc command sandbox workspace-service workspace)
+  "Ask the permission service about running COMMAND. The caller resolves the policy — this
+   tool already holds the sandbox and the workspace it resolves against — and hands the
+   resolution in: permission.md §The policy it reads. When nothing resolves, the field is
+   still handed in, so the permission's own §Defaults answers: no policy means no permission."
+  (let* ((decide (permission-predicate svc 'decide))
+         (resolution (and sandbox
+                         ((service-ref sandbox 'resolve)
+                          (list 'session (current-session))
+                          (list 'workspace-service workspace-service)
+                          (list 'workspace workspace)))))
+    (and decide
+         (decide (list 'operation 'run-command)
+                 (list 'subject command)
+                 (list 'policy resolution)))))
+
+(define (permission-predicate svc name)
+  (let ((p (assq name (cdr svc)))) (and p (cdr p))))
+
+;; permission.md: the answer is a value, not an exception; a refusal carries the rule that
+;; decided. The service's own predicates read the decision, so this module needs no
+;; permission import and a deployment's decision record stays the permission's business.
+(define (permission-allowed? svc d)
+  "Whether a permission decision allows the operation: the service's allowed? predicate."
+  (let ((allowed? (permission-predicate svc 'allowed?)))
+    (if (and allowed? d) (and (allowed? d) #t) #t)))
+
+(define (permission-refused-result svc d)
+  (let* ((rule (permission-predicate svc 'refusal-rule))
+         (r (and rule d (rule d))))
+    (make-result 'error #:error-id 'permission-refused
+                 #:reason (format #f "the policy does not permit this: ~a"
+                                 (or r 'not-covered)))))
 
 (define (approval-allowed? svc command)
   "Ask the approval service whether COMMAND may run. A refusal is a refusal; an unanswered
    request is a refusal by absence (approval.md), so the answer is `allow?` and nothing else.
+
+   approval.md §What the deployment leaves unnamed has no human in it: the tool asks the
+   service whether this operation was declared one with a consequence, and a deployment that
+   named none runs the command without showing anybody a prompt. The tool does not pick the
+   operation class to ask about by itself.
 
    The predicate is the approval component's own: its decision record carries a `kind`
    (allow, deny or ask), and `allow?` reads it. `allowed?` is eutopia-permission's
    predicate over its own record - a different component - and the approval service does
    not publish it."
   (let* ((svc-ref (lambda (k) (let ((p (assq k (cdr svc)))) (and p (cdr p)))))
+         (asked-for? (svc-ref 'asked-for?))
          (request (svc-ref 'request))
          (decide (svc-ref 'decide))
          (allow? (svc-ref 'allow?)))
-    (if (and request decide allow?)
-        (let* ((r (request (list 'operation 'run-command)
-                           (list 'consequence
-                                 (format #f "Run the shell command: ~a" command))))
-               ;; approval.md: a grant is scoped to the session unless the deployment says
-               ;; otherwise. The session a tool is running for is the one current-session names.
-               (decision (decide (list 'request r)
-                                 (list 'session (current-session)))))
-          (allow? decision))
-        #t)))
+    (cond
+     ((and asked-for? (not (asked-for? 'run-command))) #t)
+     ((and request decide allow?)
+      (let* ((r (request (list 'operation 'run-command)
+                         (list 'consequence
+                               (format #f "Run the shell command: ~a" command))))
+             ;; approval.md: a grant is scoped to the session unless the deployment says
+             ;; otherwise. The session a tool is running for is the one current-session names.
+             (decision (decide (list 'request r)
+                               (list 'session (current-session)))))
+        (allow? decision)))
+     (else #t))))
 
 (define (register-terminal-tool! r . args)
   "Register the terminal tool in REGISTRY R."
@@ -224,7 +283,13 @@
       (when tools
         ((service-ref tools 'add!) 'terminal
          (terminal-tool-spec #:spawn spawn
+                             #:sandbox sandbox
+                             #:workspace-service workspace-service
+                             #:workspace workspace
                              ;; read from the root, not this effect body's derived ctx: the
                              ;; approval component's binding is installed after the bodies run.
-                             #:approval (lambda () (ctx-ref/unchecked (ctx-root ctx) 'eutopia-approval #f))))))))
+                             #:approval (lambda () (ctx-ref/unchecked (ctx-root ctx) 'eutopia-approval #f))
+                             ;; permission.md §Where a decision is asked: a tool, before it
+                             ;; acts. Read from the root for the same reason.
+                             #:permission (lambda () (ctx-ref/unchecked (ctx-root ctx) 'eutopia-permission #f))))))))
 
