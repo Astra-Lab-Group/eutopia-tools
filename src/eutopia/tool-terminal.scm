@@ -20,7 +20,7 @@
   #:use-module (ice-9 textual-ports)
   #:use-module (eutopia tools)
   #:export (
-            component-provides component-version
+            component-provides component-version component-config
             tool-terminal-effect-body tool-terminal-service
             register-terminal-tool! terminal-call
             spawn-with-output))
@@ -246,6 +246,9 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-tool-terminal))
+(define (component-config)
+  "What this component's configuration fields are (configuration.md §What a field accepts)."
+  '((workspace ((type text)))))
 (define (component-version) "0.2.0")
 
 (define (tool-terminal-service)
