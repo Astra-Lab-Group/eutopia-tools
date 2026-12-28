@@ -4,11 +4,12 @@
 
 SHELL := bash
 
-.PHONY: check docs contract compile invariants site clean
+.PHONY: check docs contract compile invariants site clean test
 
 # The documents themselves: they hold together, and they say what the
 # architecture says about this repository. Nothing here needs an implementation.
 docs: pairing contracts
+test: compile contract
 
 # The contracts as executable assertions, against the implementation. This is a
 # different question from whether the documents are sound. The registry half is
@@ -17,7 +18,7 @@ docs: pairing contracts
 # regression in the half that does hold.
 contract: invariants
 
-check: docs compile contract
+check: docs test
 
 # Every source file compiles, and the compiler's warnings are the check. `guild compile`
 # names the file, line and column; a hand-run load only says that something failed. -W3 turns
