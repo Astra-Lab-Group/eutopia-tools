@@ -249,7 +249,7 @@
 (define (component-config)
   "What this component's configuration fields are (configuration.md §What a field accepts)."
   '((workspace ((type text)))))
-(define (component-version) "0.2.0")
+(define (component-version) "0.3.0")
 
 (define (tool-terminal-service)
   "What a consumer of this component may call."

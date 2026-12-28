@@ -120,7 +120,7 @@
 (define (component-config)
   "What this component's configuration fields are (configuration.md §What a field accepts)."
   '((allowParallelInProgress ((type boolean)))))
-(define (component-version) "0.1.1")
+(define (component-version) "0.2.0")
 
 (define (tool-todo-service cfg)
   "What a consumer of this component may call: the composition a deployment declares, and the
