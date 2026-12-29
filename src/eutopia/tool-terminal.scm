@@ -202,6 +202,10 @@
    named none runs the command without showing anybody a prompt. The tool does not pick the
    operation class to ask about by itself.
 
+   A service whose interface is incomplete refuses too: a missing answer is a refusal, and
+   reading it as permission would turn a broken gate into an open one. The tool's caller
+   already said it wants a gate by providing an approval service at all.
+
    The predicate is the approval component's own: its decision record carries a `kind`
    (allow, deny or ask), and `allow?` reads it. `allowed?` is eutopia-permission's
    predicate over its own record - a different component - and the approval service does
@@ -221,8 +225,8 @@
              ;; otherwise. The session a tool is running for is the one current-session names.
              (decision (decide (list 'request r)
                                (list 'session (current-session)))))
-        (allow? decision)))
-     (else #t))))
+        (and (allow? decision) #t)))
+     (else #f))))
 
 (define (register-terminal-tool! r . args)
   "Register the terminal tool in REGISTRY R."
