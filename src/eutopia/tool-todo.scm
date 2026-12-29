@@ -15,7 +15,7 @@
   #:use-module (eutopia tools)
   #:export (compose-todo register-todo-tool! todo-call
             todo-list todo-snapshot-of todo-tool-spec
-            component-provides component-version
+            component-provides component-version component-config
             tool-todo-service tool-todo-effect-body))
 
 (define (karg args key default)
@@ -117,7 +117,10 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-tool-todo))
-(define (component-version) "0.1.1")
+(define (component-config)
+  "What this component's configuration fields are (configuration.md §What a field accepts)."
+  '((allowParallelInProgress ((type boolean)))))
+(define (component-version) "0.2.0")
 
 (define (tool-todo-service cfg)
   "What a consumer of this component may call: the composition a deployment declares, and the

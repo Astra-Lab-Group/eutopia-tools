@@ -1,5 +1,6 @@
 site_name: eutopia-tools
 site_description: The tool surface for Eutopia — what the model can call, and how a call reaches a capability.
+site_url: https://astra-lab-group.github.io/eutopia-tools/
 repo_url: https://github.com/Astra-Lab-Group/eutopia-tools
 edit_uri: edit/master/docs/
 
