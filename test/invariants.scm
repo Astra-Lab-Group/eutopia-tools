@@ -1344,6 +1344,39 @@
     (run-one r (terminal-call "echo unasked") (make-test-signal))
     ran))
 
+;; approval.md §When nobody answers: "A missing answer is a refusal. Unattended operation is
+;; when the consequential operations happen." A service whose interface is incomplete is not a
+;; permission to run: the terminal refuses rather than reading the missing answer as a yes.
+(check-that "an approval service missing its interface refuses the command, never allows it"
+  (let* ((r (fresh-registry))
+         (ran #f)
+         (half (list 'service
+                     (cons 'request (lambda (. fields) fields))
+                     (cons 'decide (lambda args '(deny))))))   ;; no allow?
+    (register-terminal-tool! r
+      #:spawn (lambda (command signal) (set! ran #t) (make-result "" #:exit-code 0))
+      #:approval (lambda () half))
+    (let ((result (run-one r (terminal-call "echo half-service") (make-test-signal))))
+      (and (not ran)
+           (not (call-succeeded? result))
+           (equal? (call-error-id result) "approval-refused")))))
+
+;; approval.md §The chain: the terminal asks the approval service its own question — an
+;; answer that is not `allow` refuses, and the refusal is the tool's, not a throw.
+(check-that "an approval service that answers anything but allow refuses the command"
+  (let* ((r (fresh-registry))
+         (ran #f)
+         (abstain (list 'service
+                        (cons 'request (lambda (. fields) fields))
+                        (cons 'decide (lambda args '(ask "not mine")))
+                        (cons 'allow? (lambda (d) (and (pair? d) (eq? (car d) 'allow)))))))
+    (register-terminal-tool! r
+      #:spawn (lambda (command signal) (set! ran #t) (make-result "" #:exit-code 0))
+      #:approval (lambda () abstain))
+    (let ((result (run-one r (terminal-call "echo abstain") (make-test-signal))))
+      (and (not ran)
+           (equal? (call-error-id result) "approval-refused")))))
+
 
 
 ;;; ---------------------------------------------------------------------------

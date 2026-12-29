@@ -18,9 +18,12 @@
 /5/5:  # Terminal › Confinement
   en: 945f9d68dbaaa85f
   zh: 96f0be568bb13578
-/6/6:  # Terminal › What this tool does not do
+/6/6:  # Terminal › Approval
+  en: 00c537be0863338a
+  zh: d9bebe6f7eb2f3e9
+/7/7:  # Terminal › What this tool does not do
   en: d983a2c669002ced
   zh: 90543b40057da007
-/7/7:  # Terminal › What this tool guarantees
+/8/8:  # Terminal › What this tool guarantees
   en: 41048e1953abb65e
   zh: 2fb7d7ce772840c3
