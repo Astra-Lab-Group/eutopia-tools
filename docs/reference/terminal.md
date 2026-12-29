@@ -66,6 +66,17 @@ and "ran anyway" are never the same outcome.
 parameter, and any value other than `workspace-write` is refused (`confinement-refused`) —
 no call site opts out of the policy.
 
+## Approval
+
+**A deployment that loads `eutopia-approval` gets a gate; one that does not runs the command
+unasked.** The gate is the deployment's choice, and the tool reads the service from the
+context by key: `eutopia-approval`.
+
+**Any answer other than `allow` refuses the command** (`approval-refused`): a denial, an
+abstention, and an incomplete service alike. A missing answerer is a refusal by absence
+(approval.md §When nobody answers), and a service whose interface is incomplete is not a
+permission to run — reading an absent answer as a yes turns a broken gate into an open one.
+
 ## What this tool does not do
 
 | Not this tool's | Whose |
