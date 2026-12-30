@@ -492,7 +492,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-tools))
-(define (component-version) "0.1.1")
+(define (component-version) "0.1.2")
 
 ;; The registry belongs to the component instance, not to a caller: a document names this
 ;; component, and every tool row in that document registers into the one registry this instance
@@ -527,8 +527,16 @@
                 (declared-tools (admit-tools registry agent selection signal))))
         (cons 'schemas
               (lambda (admitted)
-                (map (lambda (entry)
-                       (cons (cons 'name (entry-name entry)) (entry-spec entry)))
+                ;; ADMITTED is the declarations themselves — what `admit` returned through
+                ;; `declared-tools` (a list of `tool-spec` forms). A declaration is read
+                ;; through `spec-field`, not as a registry entry: `entry-name` is for the
+                ;; registry's `(id name . spec)` rows and would give `(name . tool)` here.
+                ;; What a model is shown is the wire shape — name, description, parameters —
+                ;; and nothing else (`registry.md` §Which tools this step admits).
+                (map (lambda (spec)
+                       (list (cons 'name (tool-name spec))
+                             (cons 'description (or (spec-field spec 'description) ""))
+                             (cons 'parameters (or (tool-parameters spec) '()))))
                      admitted)))
         (cons 'run
               (lambda (calls record)
