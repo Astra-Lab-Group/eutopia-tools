@@ -203,8 +203,39 @@
             (begin (closedir handle) (reverse acc))
             (loop (cons entry acc)))))))
 
+(define (subdirectory? path)
+  "Whether PATH is a directory. `stat:type' answers `directory' for one, and any other value
+   (or an error) means it is not — a dangling symlink is not a directory either."
+  (catch #t
+    (lambda () (eq? (stat:type (stat path)) 'directory))
+    (lambda (key . args) #f)))
+
+(define (skill-entries directory)
+  "Every SKILL.md under DIRECTORY, as a list of paths, walked depth-first.
+
+   skills.md §Where a deployment keeps them: a skills directory may be flat (one directory per
+   skill) or grouped (a category directory holding skills). Hermes groups its own skills that
+   way — `creative/archify/SKILL.md` — and a deployment that points at such a tree should get
+   its skills, not an empty catalogue. A directory that holds a SKILL.md is one skill and is
+   not walked further; the walk stops at a fixed depth so a symlink loop cannot hang it."
+  (let ((max-depth 3))
+    (let walk ((dir directory) (depth 0))
+      (if (> depth max-depth)
+          '()
+          (append-map
+           (lambda (entry)
+             (if (member entry '("." ".."))
+                 '()
+                 (let* ((path (string-append dir "/" entry))
+                        (file (string-append path "/SKILL.md")))
+                   (cond
+                    ((file-exists? file) (list file))
+                    ((subdirectory? path) (walk path (+ depth 1)))
+                    (else '())))))
+           (directory-entries dir))))))
+
 (define* (filesystem-skill-provider directory #:key (say #f))
-  "The skills DIRECTORY holds, one subdirectory per skill.
+  "The skills DIRECTORY holds, one subdirectory per skill, or a category of them.
 
    A directory that is not there is reported through SAY and yields no skills: a deployment that
    lost its directory has a smaller catalogue, which it should be able to see, not a harness that
@@ -213,13 +244,7 @@
       (begin
         (when say (say (format #f "skills: ~a is not there; the catalogue is smaller" directory)))
         '())
-      (filter-map
-       (lambda (entry)
-         (let ((file (string-append directory "/" entry "/SKILL.md")))
-           (and (not (member entry '("." "..")))
-                (file-exists? file)
-                (parse-skill-file file))))
-       (directory-entries directory))))
+      (filter-map parse-skill-file (skill-entries directory))))
 
 ;; ---------------------------------------------------------------------------
 ;; The tool a model calls
@@ -278,7 +303,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-skill))
-(define (component-version) "0.1.0")
+(define (component-version) "0.1.1")
 
 (define (skill-service registry)
   "What a consumer of this component may call: the catalogue a prompt shows, and the load a tool
