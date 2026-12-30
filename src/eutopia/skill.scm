@@ -303,7 +303,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-skill))
-(define (component-version) "0.1.0")
+(define (component-version) "0.1.1")
 
 (define (skill-service registry)
   "What a consumer of this component may call: the catalogue a prompt shows, and the load a tool
