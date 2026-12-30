@@ -1440,5 +1440,38 @@
     (run-one r (terminal-call "echo allowed") (make-test-signal))
     ran))
 
+;;; ---------------------------------------------------------------------------
+;;; Invariant — The surface publishes the wire shape, not a registry row.
+;;;
+;;; registry.md §Which tools this step admits: "What the model is shown is what it may call."
+;;; The schemas procedure answers the declarations a model is offered: name, description and
+;;; parameters. A declaration is read through `spec-field`, not as a registry entry — the
+;;; registry's `(id name . spec)` row would give `(name . tool)` for the name, and that is
+;;; what the model was being shown.
+;;; ---------------------------------------------------------------------------
+
+(check-that "the surface publishes name, description and parameters, not a registry row"
+  (let* ((r (fresh-registry))
+         (surface (tools-surface r 'all)))
+    (register-tool! r 'probe
+      (tool-spec 'probe
+                 #:description "A probe."
+                 #:parameters '(object (text string))
+                 #:execute (lambda (arguments signal) (make-result 'ok))))
+    (let* ((admitted ((cdr (assq 'admit surface)) (make-test-agent) (make-test-signal)))
+           (schemas ((cdr (assq 'schemas surface)) admitted))
+           (one (find (lambda (s) (eq? (cdr (assq 'name s)) 'probe)) schemas)))
+      (and (pair? schemas)
+           (pair? one)
+           ;; The name is the declared symbol, not the pair `(name . probe)`.
+           (symbol? (cdr (assq 'name one)))
+           (equal? (cdr (assq 'name one)) 'probe)
+           (string? (cdr (assq 'description one)))
+           (pair? (cdr (assq 'parameters one)))
+           ;; Only the three wire fields: a declaration's own fields (result, execute, when,
+           ;; timeout-ms) are the registry's and are not offered to the model.
+           (null? (filter (lambda (k) (memq k '(result execute when timeout-ms)))
+                          (map car one)))))))
+
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
