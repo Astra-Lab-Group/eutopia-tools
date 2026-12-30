@@ -56,6 +56,11 @@ it.**
 **Where a skill comes from is a provider's decision.** A filesystem provider reads a directory; an
 extension supplies its own. The registry does not know.
 
+**A filesystem provider walks the directory tree.** One skill is a directory holding a
+`SKILL.md`; a skills directory may hold them directly or group them into category directories
+(`creative/archify/SKILL.md`), and both are read. A directory holding a `SKILL.md` is one skill
+and is not walked further; the walk stops at a fixed depth so a symlink loop cannot hang it.
+
 **A provider that cannot be reached degrades to fewer skills, and says so.** A missing directory
 is not an error that stops the harness; it is a catalogue that is smaller than expected, and a
 deployment that lost its skills should be able to see that.
