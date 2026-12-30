@@ -1268,6 +1268,30 @@
                                            #:say (lambda (m) (set! said (cons m said)))))
          (= 1 (length said)))))
 
+;; skills.md §Where a deployment keeps them: a skills directory may be flat or grouped into
+;; categories. Hermes groups its skills that way (`creative/archify/SKILL.md`), and a
+;; deployment pointing at such a tree got an empty catalogue: the provider read one level
+;; and looked for `SKILL.md` inside a category directory that has none.
+(check-that "a grouped skills directory is walked, so a category yields its skills"
+  (let* ((root (skills-probe-root "skills-grouped"))
+         (category (string-append root "/creative"))
+         (skill (string-append category "/archify"))
+         (flat (string-append root "/standalone")))
+    (for-each (lambda (p) (catch #t (lambda () (mkdir p)) (lambda args #t)))
+              (list root category skill flat))
+    (call-with-output-file (string-append skill "/SKILL.md")
+      (lambda (port)
+        (display "---\nname: archify\nsummary: grouped skill\n---\n\nGROUPED-BODY\n" port)))
+    (call-with-output-file (string-append flat "/SKILL.md")
+      (lambda (port)
+        (display "---\nname: standalone\nsummary: flat skill\n---\n\nFLAT-BODY\n" port)))
+    (let* ((got (filesystem-skill-provider root))
+           (names (map (lambda (s) (cdr (assq 'name s))) got)))
+      (and (= 2 (length got))
+           (member "archify" names)
+           (member "standalone" names)
+           #t))))
+
 (check-that "registering the skill tool reads the configured directory into the catalogue"
   (let* ((root (skills-probe-root "skills-tool"))
          (alpha (string-append root "/alpha"))
