@@ -928,6 +928,84 @@
          (= 1 attempts))))
 
 ;;; ---------------------------------------------------------------------------
+;;; Invariant 43a — A document names a provider; the registry resolves the name.
+;;;
+;;; web.md §Two tools, one provider seam: "A provider is a value of `config`, not a
+;;; component." A document is read as data — the loader does `(read port)` — so a
+;;; procedure written into it comes back as a list and applying it fails. What can
+;;; travel is a name, and the name is what the registry resolves.
+;;; ---------------------------------------------------------------------------
+
+(check-that "a registered name resolves, and one that was not registered does not"
+  (let ((mine (make-test-provider #:name 'mine)))
+    (register-web-provider! 'mine mine)
+    (and (eq? (web-provider 'mine) mine)
+         ;; the wire carries a name as text, so a document that quoted it resolves too
+         (eq? (web-provider "mine") mine)
+         (not (web-provider 'never-registered)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 43b — A document that names no provider gets the built-in one.
+;;;
+;;; eutopia#83: `web_fetch` and `web_search` were registered unconditionally and
+;;; failed every call, so any task that needed the web died. web.md §The built-in
+;;; provider: no configuration means the built-in provider, not an error.
+;;; ---------------------------------------------------------------------------
+
+(check-that "a document that names no provider gets the built-in one"
+  (let ((resolved (provider-for '())))
+    (and (eq? resolved builtin-web-provider)
+         (procedure? (cadr (assq 'fetch (cdr resolved))))
+         (procedure? (cadr (assq 'search (cdr resolved)))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 43c — An unregistered name refuses, and the refusal names it.
+;;;
+;;; web.md §When a provider is missing: the error names what was configured. A
+;;; name no module registered is a configuration mistake, and fetching with the
+;;; built-in instead would hide it.
+;;; ---------------------------------------------------------------------------
+
+(check-that "a name no module registered refuses, and says which name"
+  (let* ((r (fresh-registry))
+         (_ (register-web-tool! r #:provider (provider-for '((provider . ghost)))))
+         (result (run-one r (fetch-call "http://127.0.0.1:1/") (make-test-signal))))
+    (and (call-failed? result)
+         (string-contains (call-reason result) "ghost"))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 43d — The built-in search declares zero.
+;;;
+;;; web.md §What a search returns: "A declared count — so a model knows the list
+;;; is not everything." This provider has no backend, and an empty list with a
+;;; count of zero is the honest shape: nothing here claims to be a sample of the
+;;; web.
+;;; ---------------------------------------------------------------------------
+
+(check-that "the built-in search declares zero rather than implying a sample"
+  (let* ((resolved builtin-web-provider)
+         (answer ((cadr (assq 'search (cdr resolved))) "anything")))
+    (and (= 0 (cdr (assq 'declared-count answer)))
+         (null? (assq-ref answer 'items)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 43e — A conversion to text is lossy, and the loss is the point.
+;;;
+;;; web.md §What a fetch returns: "Returning raw HTML spends context on markup;
+;;; the model wants what the page says."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a page is read as its text, not as its markup"
+  (let ((html->text (module-ref (resolve-module '(eutopia tool-web)) 'html->text)))
+    (let ((text (html->text "<html><head><style>p{}</style></head><body>
+<script>alert(1)</script><h1>Title</h1><p>Body &amp; more</p></body></html>")))
+      (and (string-contains text "Title")
+           (string-contains text "Body & more")
+           (not (string-contains text "<h1"))
+           (not (string-contains text "alert"))
+           (not (string-contains text "&amp;"))))))
+
+;;; ---------------------------------------------------------------------------
 ;;; Invariant 44 — A duplicate skill name is an error.
 ;;;
 ;;; skills.md §A skill is a name and a body: "A name resolves to one skill, and a
