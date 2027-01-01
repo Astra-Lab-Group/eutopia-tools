@@ -7,23 +7,26 @@
   en: ccd535ba9aaf9714
   zh: e3b0c44298fc1c14
 /2/2:  # Web › Scope
-  en: b9cfdc74cebf75ca
-  zh: 665d9a069aa55f3b
+  en: 58c1f22c98831891
+  zh: 03a19c12f09322de
 /3/3:  # Web › Two tools, one provider seam
-  en: 47270f0b1b0b9fb4
-  zh: 5c5ab716a4b419b5
+  en: f9eee6fe29c8a5b4
+  zh: 5866d4fd7e631f99
 /4/4:  # Web › What a fetch returns
   en: f8c608472b5a1481
   zh: 31837b15efa4072e
 /5/5:  # Web › What a search returns
   en: 35bac50a2d2906ee
   zh: c37f04f813d994c3
-/6/6:  # Web › When a provider is missing
-  en: edad3d382a0a8b18
-  zh: 47abb7ebef49aae0
-/7/7:  # Web › What this tool does not do
+/6/6:  # Web › The built-in provider
+  en: ba1e41b308c61f66
+  zh: 310eb26fad9a0c40
+/7/7:  # Web › When a provider is missing
+  en: 08643284785561a7
+  zh: f973ba7cd828092c
+/8/8:  # Web › What this tool does not do
   en: 8e6261bd4863a3fa
   zh: 1627b43ce779a543
-/8/8:  # Web › What this tool guarantees
-  en: 3155b50457adca6b
-  zh: c70e164d53f1d0ef
+/9/9:  # Web › What this tool guarantees
+  en: 5f928924905becf5
+  zh: cebe1ac423d68de0
