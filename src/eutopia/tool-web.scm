@@ -367,7 +367,7 @@
    names a reference the provider resolves, never a value."
   '((provider ((type text)))
     (credential ((type credential)))))
-(define (component-version) "0.1.1")
+(define (component-version) "0.1.2")
 
 (define (tool-web-service)
   (list 'service
