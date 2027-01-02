@@ -13,6 +13,7 @@
 (use-modules (srfi srfi-1)
              (ice-9 format)
              (eutopia test-helpers)
+             (eutopia cordis)
              (eutopia session))
 
 ;;; The modules under test. An implementation provides them.
@@ -813,6 +814,22 @@
          (result (run-one r (grep-call "nothing-matches-this") (make-test-signal))))
     (and (not (call-failed? result))
          (null? (search-result-hits result)))))
+
+;;; ---------------------------------------------------------------------------
+;;; The effect body reads the configured root.  Config is a list of `(key value)`
+;;; pairs, the shape every component's config has: the value is the cadr.  Reading
+;;; the cdr instead made *root* the one-element list `("/path")`, and every walk
+;;; failed with a wrong-type error (the deployment named a root and got an error).
+;;; ---------------------------------------------------------------------------
+
+(check-that "the search component's config names its root by the value, not a one-element list"
+  (let* ((ctx (root-context))
+         (_ (tool-search-effect-body ctx (list (list 'root (make-test-workspace)))))
+         (r (fresh-registry))
+         (_ (register-search-tool! r))
+         (result (run-one r (grep-call "needle") (make-test-signal))))
+    (and (not (call-failed? result))
+         (pair? (search-result-hits result)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 37 — The bound is stated.
