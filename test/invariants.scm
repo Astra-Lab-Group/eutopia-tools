@@ -976,6 +976,18 @@
          (procedure? (cadr (assq 'search (cdr resolved)))))))
 
 ;;; ---------------------------------------------------------------------------
+;;; guile's response-content-type answers the media type as a symbol (text/html);
+;;; the built-in fetch tested it with string-prefix? and raised a wrong-type error
+;;; on any HTML page.  The name is text.
+;;; ---------------------------------------------------------------------------
+
+(check-that "a response content type is a string, not a symbol"
+  (and (equal? (content-type-name '(text/html)) "text/html")
+       (equal? (content-type-name "application/json") "application/json")
+       (equal? (content-type-name #f) #f)
+       #t))
+
+;;; ---------------------------------------------------------------------------
 ;;; Invariant 43c — An unregistered name refuses, and the refusal names it.
 ;;;
 ;;; web.md §When a provider is missing: the error names what was configured. A

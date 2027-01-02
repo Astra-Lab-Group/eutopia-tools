@@ -27,6 +27,7 @@
             search-results-declared-count
             web-fetch-tool-spec web-search-tool-spec
             register-web-provider! web-provider builtin-web-provider provider-for
+            content-type-name
             component-provides component-config component-version
             tool-web-service tool-web-effect-body))
 
@@ -172,6 +173,17 @@
     (catch #t (lambda () (set-port-encoding! port (or charset "utf-8"))) (lambda _ #f))
     (read-string port)))
 
+(define (content-type-name type)
+  "The content type's name as text, or #f.
+   guile's response-content-type answers a symbol (text/html) in a list, not a string,
+   and the prefix test a caller makes on the name needs text.  A name already written as
+   text passes through."
+  (cond ((string? type) type)
+        ((and (pair? type) (car type))
+         (let ((name (car type)))
+           (if (string? name) name (symbol->string name))))
+        (else #f)))
+
 (define (builtin-fetch url)
   "Fetch URL over HTTP and answer the three parts a fetch returns (web.md §What a fetch
    returns): the text, the final URL after redirects, and the content type. A page that is
@@ -198,7 +210,7 @@
                       (answer "text/plain" (format #f "HTTP ~a without a Location" code)))))
                ((= code 200)
                 (let* ((type (response-content-type response))
-                       (name (and (pair? type) (car type)))
+                       (name (content-type-name type))
                        (text (if port (response-text response port) "")))
                   (answer (or name "application/octet-stream")
                           (if (and name (string-prefix? "text/" name))
