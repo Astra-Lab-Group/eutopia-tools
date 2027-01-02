@@ -80,7 +80,9 @@
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
   (let* ((settings (if (list? config) config '()))
          (entry (assq 'root settings)))
-    (when entry (set! *root* (cdr entry)))
+    ;; config is a list of `(key value)` pairs: the value is the cadr.  The cdr is the
+    ;; one-element list, and a list as *root* made every walk fail.
+    (when entry (set! *root* (cadr entry)))
     (ctx-provide ctx 'eutopia-tool-search (tool-search-service))
     (let ((tools (ctx-ref/unchecked ctx 'eutopia-tools #f)))
       (when tools
